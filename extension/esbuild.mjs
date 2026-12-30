@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { readdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { copyFile, rm } from "node:fs/promises";
 
 const production = process.argv.includes("--production");
 const common = {
@@ -23,4 +23,5 @@ if (process.argv.includes("--tests")) {
   await build({ ...common, entryPoints: ["src/extension.ts"], outfile: "out/extension.js", minify: production, sourcemap: !production });
   // The extension copies this file, so it must be complete in itself.
   await build({ ...common, entryPoints: ["src/cli/pair.ts"], outfile: "out/pair.js", minify: production });
+  await copyFile("../skills/pair/SKILL.md", "out/SKILL.md");
 }

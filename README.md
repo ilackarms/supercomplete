@@ -25,19 +25,15 @@ Status: early. One person has used it. It has only been tested on macOS.
 
 ## Install
 
-```sh
-git clone https://github.com/ilackarms/supercomplete.git
-cd supercomplete
-./install.sh
-```
+1. Install [Supercomplete](https://marketplace.visualstudio.com/items?itemName=ilackarms.supercomplete) from the VS Code Marketplace. Or search for "Supercomplete" by ilackarms in the Extensions view.
+2. VS Code asks to add the skill `/pair` to Claude Code. Click "Add". If the question is gone, click "Add /pair" at the bottom right.
+3. Start a new Claude Code session. It knows `/pair` now.
 
-The script installs the extension of the latest release in VS Code, and copies the skill `pair` to `~/.claude/skills/pair`.
+You can also download `supercomplete.vsix` from the [latest release](https://github.com/ilackarms/supercomplete/releases/latest), and run "Extensions: Install from VSIX..." in VS Code.
 
-Then quit VS Code and open it again one time. The extension writes the command `~/.supercomplete/bin/pair`, and your chat uses this command to talk to VS Code.
+The extension writes two things outside VS Code: the skill in `~/.claude/skills/pair`, and the command that the chat uses to talk to VS Code in `~/.supercomplete`. An update of the extension also updates both. If you changed the skill yourself, it asks first.
 
-To update, run `git pull` and `./install.sh` again. Then open VS Code again.
-
-To uninstall, remove the extension "Supercomplete" in VS Code. Then delete the folders `~/.claude/skills/pair` and `~/.supercomplete`. Your old sessions are in `~/pair-sessions`.
+To uninstall, remove the extension in VS Code. Then delete the folders `~/.claude/skills/pair` and `~/.supercomplete`. Your old sessions are in `~/pair-sessions`.
 
 ## Your first session
 
@@ -112,6 +108,7 @@ A session has a folder in `~/pair-sessions`, outside your repositories. You can 
 | VS Code opens, but the panel "Pair Session" is not there | Click "Restricted Mode" at the bottom left, and then "Trust". Then write "continue" in the chat. |
 | "Claude is not connected" | Write "continue" in the chat. Your messages are kept. |
 | "Claude is working" for a long time | Look at the chat. It may wait for a permission. |
+| Claude Code does not know `/pair` | Run "Supercomplete: Add the Skill /pair to Claude Code" in VS Code. Then start a new Claude Code session. |
 | The chat does not find `~/.supercomplete/bin/pair` | Quit VS Code and open it again. |
 | No grey text | Put the cursor at the marked place and press Option+\\. |
 
@@ -126,7 +123,7 @@ Please [open an issue](https://github.com/ilackarms/supercomplete/issues) for ev
 
 ## More
 
-- [extension/README.md](extension/README.md): all details, the settings, and how to work on the extension
+- [docs/extension.md](docs/extension.md): all details, the settings, and how to work on the extension
 - [docs/design.md](docs/design.md): why it works this way
 - [skills/pair/SKILL.md](skills/pair/SKILL.md): how the chat leads
 

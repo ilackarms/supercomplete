@@ -8,6 +8,7 @@ import { listSessions, readSession, workspaceFileOf, writeWorkspaceFile, type Se
 import { Panel } from "./panel";
 import { PlanPage } from "./planPage";
 import { PairSession } from "./session";
+import { bringSkill } from "./skill";
 
 /** What the tests can reach. */
 export interface App {
@@ -19,6 +20,7 @@ export interface App {
 export async function activate(context: vscode.ExtensionContext): Promise<App | undefined> {
   const panel = new Panel(context.extensionUri);
   const page = new PlanPage(context.extensionUri);
+  const home = homeFolder();
   let session: PairSession | undefined;
   context.subscriptions.push(
     panel,
@@ -30,12 +32,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<App | 
     vscode.commands.registerCommand("supercomplete.next", () => session?.next()),
     vscode.commands.registerCommand("supercomplete.suggest", () => session?.suggest()),
     vscode.commands.registerCommand("supercomplete.suggestNow", () => session?.suggestNow()),
+    vscode.commands.registerCommand("supercomplete.addSkill", () => bringSkill(context, home, true)),
   );
 
-  const home = homeFolder();
   try {
     prepareHome(home);
     installCommand(home, context.asAbsolutePath("out/pair.js"), runtime());
+    // Another home is for tests and for the example. They leave the skills of the user alone.
+    if (!process.env.SUPERCOMPLETE_HOME) void bringSkill(context, home, false);
     const info = sessionOfWindow();
     if (info && (await isTrusted(context))) {
       await vscode.commands.executeCommand("setContext", "supercomplete.active", true);
