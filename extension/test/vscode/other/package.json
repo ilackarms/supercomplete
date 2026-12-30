@@ -1,0 +1,15 @@
+{
+  "name": "other-suggestions",
+  "displayName": "Another extension with inline suggestions, for the tests",
+  "version": "0.0.1",
+  "publisher": "test",
+  "private": true,
+  "engines": { "vscode": "^1.106.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "configuration": {
+      "properties": { "github.copilot.enable": { "type": "object", "default": { "*": true, "markdown": false } } }
+    }
+  }
+}

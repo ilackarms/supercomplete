@@ -1,0 +1,36 @@
+:root {
+  --ink: color-mix(in srgb, var(--vscode-foreground) 45%, transparent);
+  --quiet: var(--vscode-descriptionForeground);
+  --accent: var(--vscode-textLink-foreground);
+}
+body { margin: 0; padding: 26px 32px 40px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: var(--vscode-font-size)/1.5 var(--vscode-font-family); }
+.name { margin: 0 0 2px; color: var(--quiet); }
+h1 { margin: 0 0 30px; max-width: 38em; font-size: 1.45em; font-weight: 600; line-height: 1.35; text-wrap: balance; }
+.empty { margin: 0; color: var(--quiet); }
+
+.sketch { position: relative; display: grid; grid-auto-rows: minmax(14px, auto); gap: 34px 46px; }
+.sketch svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.sketch path { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.sketch path.near { stroke: var(--accent); }
+
+/* Uneven corners make a box look drawn by hand. */
+.part { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 14px 13px; text-align: left; font: inherit; color: inherit; background: var(--vscode-editor-background); border: 1.6px solid var(--ink); border-radius: 14px 5px 16px 6px / 6px 15px 5px 13px; cursor: pointer; }
+.part:nth-of-type(even) { border-radius: 5px 15px 6px 13px / 14px 6px 15px 5px; }
+.part:hover { background: var(--vscode-list-hoverBackground); }
+.part:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
+.part.now { border-color: var(--accent); border-width: 2.4px; background: color-mix(in srgb, var(--accent) 10%, var(--vscode-editor-background)); }
+.part.done { border-style: dashed; }
+.top { display: flex; justify-content: space-between; gap: 8px; color: var(--quiet); font-size: .9em; }
+.top:not(:has(span:not(:empty))) { display: none; }
+.tag { font-weight: 600; }
+.now .tag { color: var(--accent); }
+.title { font-weight: 600; font-size: 1.07em; line-height: 1.35; overflow-wrap: anywhere; }
+.details { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; line-height: 1.4; overflow-wrap: anywhere; }
+.details > span { padding-left: 13px; text-indent: -13px; }
+.details > span::before { content: "– "; color: var(--quiet); }
+
+.below { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px 40px; max-width: 60em; margin-top: 38px; }
+h2 { margin: 0 0 6px; font-size: 1em; font-weight: 600; }
+.points ul { margin: 0; padding: 0; list-style: none; }
+.points li { position: relative; margin: 0 0 5px; padding-left: 18px; }
+.points li::before { content: "–"; position: absolute; left: 2px; color: var(--quiet); }

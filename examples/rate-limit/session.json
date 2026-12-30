@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "title": "Limit how fast a client can send",
+  "repos": [
+    { "id": "gateway", "path": "gateway" },
+    { "id": "agent", "path": "agent" }
+  ]
+}

@@ -1,0 +1,213 @@
+{
+  "name": "supercomplete",
+  "displayName": "Supercomplete",
+  "description": "Write a change in several repositories together with the agent of your chat. The agent leads through the code, and you write it.",
+  "version": "0.5.0",
+  "publisher": "ilackarms",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ilackarms/supercomplete.git",
+    "directory": "extension"
+  },
+  "bugs": "https://github.com/ilackarms/supercomplete/issues",
+  "homepage": "https://github.com/ilackarms/supercomplete",
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "Education",
+    "Other"
+  ],
+  "icon": "media/icon.png",
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "A session lets the agent of your chat see the code in this window. It opens only when you trust the folder."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "supercomplete.open",
+        "title": "Open Pair Session...",
+        "category": "Supercomplete",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "supercomplete.next",
+        "title": "Go to the Next Place",
+        "category": "Supercomplete",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "supercomplete.suggest",
+        "title": "Suggest Something",
+        "category": "Supercomplete",
+        "icon": "$(lightbulb)"
+      },
+      {
+        "command": "supercomplete.suggestNow",
+        "title": "Suggest Now",
+        "category": "Supercomplete"
+      },
+      {
+        "command": "supercomplete.write",
+        "title": "Write to the Agent",
+        "category": "Supercomplete",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "supercomplete.showPlan",
+        "title": "Show the Plan",
+        "category": "Supercomplete",
+        "icon": "$(type-hierarchy-sub)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "supercomplete.next",
+        "key": "ctrl+alt+l",
+        "when": "supercomplete.active"
+      },
+      {
+        "command": "supercomplete.suggest",
+        "key": "ctrl+alt+k",
+        "when": "supercomplete.active"
+      },
+      {
+        "command": "supercomplete.suggestNow",
+        "key": "alt+\\",
+        "mac": "alt+\\",
+        "when": "supercomplete.active && editorTextFocus && !editorReadonly"
+      },
+      {
+        "command": "supercomplete.write",
+        "key": "ctrl+alt+o",
+        "when": "supercomplete.active"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "supercomplete.next",
+          "when": "supercomplete.active"
+        },
+        {
+          "command": "supercomplete.suggest",
+          "when": "supercomplete.active"
+        },
+        {
+          "command": "supercomplete.suggestNow",
+          "when": "supercomplete.active && editorTextFocus && !editorReadonly"
+        },
+        {
+          "command": "supercomplete.write",
+          "when": "supercomplete.active"
+        },
+        {
+          "command": "supercomplete.showPlan",
+          "when": "supercomplete.active"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "supercomplete.showPlan",
+          "group": "navigation",
+          "when": "view == supercomplete.panel"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "supercomplete",
+          "title": "Pair Session",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "supercomplete": [
+        {
+          "id": "supercomplete.panel",
+          "name": "Pair Session",
+          "type": "webview",
+          "when": "supercomplete.active"
+        }
+      ]
+    },
+    "colors": [
+      {
+        "id": "supercomplete.markBackground",
+        "description": "Background of the lines at the current place.",
+        "defaults": {
+          "dark": "#3794ff1f",
+          "light": "#1a85ff1a",
+          "highContrast": "#00000000",
+          "highContrastLight": "#00000000"
+        }
+      },
+      {
+        "id": "supercomplete.markBorder",
+        "description": "Mark beside the lines at the current place.",
+        "defaults": {
+          "dark": "#3794ff",
+          "light": "#1a85ff",
+          "highContrast": "#3794ff",
+          "highContrastLight": "#0f4a85"
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Supercomplete",
+      "properties": {
+        "supercomplete.sessionsFolder": {
+          "type": "string",
+          "scope": "machine",
+          "default": "~/pair-sessions",
+          "description": "The folder with your sessions, for the command \"Open Pair Session\"."
+        },
+        "supercomplete.suggest": {
+          "type": "string",
+          "enum": [
+            "block",
+            "line"
+          ],
+          "enumDescriptions": [
+            "To the end of the block. A block ends at an empty line or where its brackets close.",
+            "One line."
+          ],
+          "default": "block",
+          "scope": "resource",
+          "description": "How much code one grey suggestion has at the current place."
+        },
+        "supercomplete.draftFile": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Write the code that the agent prepared to a file in the session folder, so that GitHub Copilot can adapt it to your own version. Copilot sends this file to its service like other code."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.mjs",
+    "test": "tsc --noEmit && node esbuild.mjs --tests && node --test \"out-test/unit/*.test.js\"",
+    "test:vscode": "npm run build && node esbuild.mjs --tests && node test/vscode/run.mjs",
+    "package": "npm run build -- --production && vsce package --no-dependencies --out supercomplete.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/vscode": "1.85.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}

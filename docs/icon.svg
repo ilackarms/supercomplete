@@ -1,0 +1,9 @@
+<svg role="img" aria-label="Supercomplete" xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <g transform="translate(0 0) scale(8)">
+    <rect x="0" y="0" width="32" height="32" rx="6.75" fill="#303b49"/>
+    <rect x="0.45" y="0.45" width="31.1" height="31.1" rx="6.3" fill="#151c26"/>
+    <path d="M25 7Q25 6 24 6H10A6 6 0 0 0 10 18H12Q13 18 13 17V15Q13 14 12 14H10A2 2 0 0 1 10 10H24Q25 10 25 9Z" fill="#f5f8fc"/>
+    <path d="M25 7Q25 6 24 6H10A6 6 0 0 0 10 18H12Q13 18 13 17V15Q13 14 12 14H10A2 2 0 0 1 10 10H24Q25 10 25 9Z" fill="#99a7b8" transform="rotate(180 16 16)"/>
+    <rect x="14.5" y="11.5" width="3" height="9" rx="0.55" fill="#3794ff"/>
+  </g>
+</svg>
