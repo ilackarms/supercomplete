@@ -1019,9 +1019,10 @@ tests.push(
       const stale = await pair(["go"], [{ id: second, title: "After it", why: "A reason.", repo: "gateway", file: `src/b${count}.mjs`, ...before, code: "log(m, 0);" }, third]);
       assert.deepEqual([stale.place, stale.suggestion, stale.adapted], [second, "adapted: Copilot starts from this code", [third.id]]);
       assert.match(stale.notes.at(-1), new RegExp(`^${second}, ${third.id}: this code can be wrong. The user changed the code of w${count}, and you do not have`));
-      app.panel.onMessage({ type: "say", text: "What now?" });
+      // The student writes nothing, and the agent still gets the events. Without them, the mark would stay each time.
       const { events } = await pair(["wait"]);
-      assert.deepEqual(events.slice(-3, -1).map((e: any) => [e.type, e.written]), [["finished", "other"], ["next", undefined]]);
+      assert.deepEqual(events.slice(-2).map((e: any) => [e.type, e.written]), [["finished", "other"], ["next", undefined]]);
+      assert.deepEqual((await pair(["wait", "--timeout", "0.3"])).events, []);
       const answer = await send({ code: "log(m, 1);\nend(m);" });
       assert.deepEqual([answer.place, answer.suggestion, answer.notes], [second, "shows", undefined]);
       await shows("\n  log(m, 1);\n  end(m);");

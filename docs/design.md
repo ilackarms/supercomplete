@@ -30,7 +30,7 @@ The extension opens a local socket. A small command, `pair`, connects to it. The
 | `pair wait` | Waits for events and prints them as JSON |
 | `pair end` | Ends the session. The window stays open |
 
-Each command prints short JSON, says in plain words what is wrong, and has a useful `--help`. `pair wait --timeout <seconds>` ends with an empty list.
+Each command prints short JSON, says in plain words what is wrong, and has a useful `--help`. `pair wait --timeout <seconds>` ends with the events that wait, or with an empty list.
 
 ### Events
 
@@ -41,6 +41,7 @@ Each wake makes the agent read its whole context again. So most events wait, and
 - `message` and `suggest`: the user wants something from the agent.
 - The user wants to go on, and no place waits.
 - One place or none waits, for the first time since the last `pair go`. The agent then has the time of one place to prepare more.
+- The agent sends places that do not fit a change of the user, and it does not have the event with this change yet.
 
 The events that waited come with the next one that ends the wait. A change in the code never wakes the agent.
 

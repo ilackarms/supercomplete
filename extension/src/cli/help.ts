@@ -105,6 +105,8 @@ Prints the file, the cursor, the selection, the visible lines, the problems from
 Waits until the user needs you. Then it prints all events since the last time and ends. Without --timeout, it waits for days.
 These end it: a message or a suggest, the user cannot go on because no place waits, and the first event after which one
 place or none waits. The last one comes one time after each "pair go". A change in the code does not end it.
+It also ends when "pair go" says that your code can be wrong because of an event that you do not have. At the end of
+--timeout, it prints the events that wait.
 
   { "events": [{ "number": 7, "time": "...", "type": "message", "text": "Why there?", "at": "gateway/src/gateway.mjs:25" }] }
 

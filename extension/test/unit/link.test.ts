@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as path from "node:path";
 import { afterEach, test } from "node:test";
 import { ask, findSession, waitForEvents } from "../../src/core/client";
@@ -138,7 +139,7 @@ test("an event that does not wake the agent comes with the next one that does, a
   w.link.emit("next");
   await sleep(500);
   assert.equal(w.link.status, "listening");
-  assert.deepEqual((await pair(w, ["wait", "--timeout", "0.5"]).done).json.events, []);
+  waiting.child.kill();
   await waiting.done;
   assert.equal(w.waiting().length, 2);
   await w.reload();
@@ -154,21 +155,46 @@ test("an event that does not wake the agent comes with the next one that does, a
 
 test("few places wake the agent one time, and a student who cannot go on wakes it always", async () => {
   const w = await open();
-  const wait = (): Promise<{ json: any }> => pair(w, ["wait", "--timeout", "0.8"]).done;
+  const wait = (): Promise<{ json: any }> => pair(w, ["wait"]).done;
   w.prepared.next = places(1);
   w.link.emit("next");
   assert.deepEqual(types(await wait()), ["next"]);
   w.link.emit("finished");
   w.prepared.next = [];
   w.link.emit("next");
-  assert.deepEqual(types(await wait()), []);
+  const quiet = wait();
+  await listening(w);
+  await sleep(500);
+  assert.equal(w.link.status, "listening");
   w.prepared.wantsNext = true;
   w.link.emit("next");
-  assert.deepEqual(types(await wait()), ["finished", "next", "next"]);
+  assert.deepEqual(types(await quiet), ["finished", "next", "next"]);
   // The agent sends one place, and then the next event wakes it again.
   Object.assign(w.prepared, { next: places(1), wantsNext: false, low: 0 });
   w.link.emit("finished");
   assert.deepEqual(types(await wait()), ["finished"]);
+});
+
+test("at the end of its time, a wait prints the events that did not wake the agent, and only one time", async () => {
+  const w = await open();
+  w.link.emit("finished");
+  w.link.emit("next");
+  const { json } = await pair(w, ["wait", "--timeout", "0.5"]).done;
+  assert.deepEqual(types({ json }), ["finished", "next"]);
+  assert.equal(json.note, undefined);
+  assert.equal(w.waiting().length, 0);
+  const empty = (await pair(w, ["wait", "--timeout", "0.3"]).done).json;
+  assert.deepEqual([empty.events, empty.note], [[], "The time is over. Nothing happened."]);
+  // The program of an older version leaves at once, and the events stay.
+  w.link.emit("finished");
+  const old = net.connect(socketPath(w.home, w.folder));
+  old.write('{"command":"wait"}\n');
+  await listening(w);
+  old.write('{"bye":true}\n');
+  old.destroy();
+  await sleep(300);
+  assert.equal(w.waiting().length, 1);
+  assert.deepEqual(types(await pair(w, ["wait", "--timeout", "0.3"]).done), ["finished"]);
 });
 
 test("a second wait replaces the first one, which ends with a clear message", async () => {

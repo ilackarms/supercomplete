@@ -72,6 +72,8 @@ export class PairSession implements vscode.Disposable {
     this.editor = new Editor(info.repos, (document, place) => this.suggester.linesIn(document, place));
     const events = new Events(this.state.events, this.state.lastEvent, (waiting, last) => {
       if (last > this.state.lastEvent) this.state.low = lowAfter(last, this.state);
+      // The agent has the event that woke it. When enough places wait, a later one can wake it again.
+      if (this.state.next.length > 1 && !waiting.some((e) => e.number <= this.state.low)) this.state.low = 0;
       this.state.events = waiting;
       this.state.lastEvent = last;
       this.save();
@@ -430,7 +432,7 @@ export class PairSession implements vscode.Disposable {
       started: state.started,
       hasPlan: state.plan !== undefined,
       ...(state.current && { place: state.current.id }),
-      ...(state.events.length > 0 && { note: `${state.events.length} events wait. A "pair wait" prints them, at the latest with the next event that wakes you.` }),
+      ...(state.events.length > 0 && { note: `${state.events.length} events wait. A "pair wait" prints them with the next event that wakes you, and "pair wait --timeout 1" prints them now.` }),
     };
   }
 
@@ -462,7 +464,7 @@ export class PairSession implements vscode.Disposable {
     const stale = places.map((p) => p.id).filter(isKnown).filter((id) => state.adapted.includes(id));
     if (stale.length > 0) {
       const changed = [...new Set(unseen.map((c) => c.place))].join(", ");
-      notes.push(`${stale.join(", ")}: this code can be wrong. The user changed the code of ${changed}, and you do not have that event yet. It comes with the next "pair wait" that ends. Send these places again after that.`);
+      notes.push(`${stale.join(", ")}: this code can be wrong. The user changed the code of ${changed}, and you do not have that event yet. "pair wait" prints it now. Send these places again after that.`);
     }
     if (same && !theirs) {
       const old = state.current!;
@@ -479,6 +481,11 @@ export class PairSession implements vscode.Disposable {
     if (next.length > 0) {
       state.next = next;
       state.low = 0;
+    }
+    if (stale.length > 0) {
+      // This event ends the `pair wait`. Without it, the agent could not correct the places.
+      state.low = state.events[state.events.length - 1]!.number;
+      this.link.deliver();
     }
     const moved = this.advance();
     const refused = moved ? undefined : theirs;

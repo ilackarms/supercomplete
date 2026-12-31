@@ -121,7 +121,7 @@ export class Link {
     });
     readLines(socket, (message) => {
       if (typeof message.printed === "number") return this.confirmed(socket, message.printed);
-      if (message.bye === true) return this.left(socket);
+      if (message.bye === true) return this.over(socket);
       const command = asText(message.command);
       if (command === "wait") return this.wait(socket);
       void this.answer(socket, command, message);
@@ -155,10 +155,15 @@ export class Link {
     socket.end();
   }
 
-  private deliver(): void {
+  /** Ends the `pair wait` when there are events that wake the agent. */
+  deliver(): void {
+    if (this.options.wakes(this.options.events.all)) this.send();
+  }
+
+  private send(): void {
     const events = this.options.events.all;
     // While another `pair wait` prints, nobody knows yet which events are left.
-    if (!this.waiter || this.sent || !this.options.wakes(events)) return;
+    if (!this.waiter || this.sent || events.length === 0) return;
     clearTimeout(this.together);
     const to = this.waiter;
     this.sent = { to, upTo: events[events.length - 1]!.number, timer: setTimeout(() => to.destroy(), PRINT_MS) };
@@ -169,6 +174,12 @@ export class Link {
     if (this.sent?.to !== socket) return;
     this.options.events.printed(Math.min(upTo, this.sent.upTo));
     this.left(socket);
+  }
+
+  /** The time of a `pair wait` is over. It gets the events that wait, also when they do not wake the agent. */
+  private over(socket: net.Socket): void {
+    if (this.waiter === socket) this.send();
+    if (this.sent?.to !== socket) this.left(socket);
   }
 
   /** A `pair wait` ended as it should: it printed events, or its time was over. */

@@ -2,7 +2,7 @@
   "name": "supercomplete",
   "displayName": "Supercomplete",
   "description": "Write a change in several repositories together with the agent of your chat. The agent leads through the code, and you write it.",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "publisher": "ilackarms",
   "private": true,
   "license": "MIT",

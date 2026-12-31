@@ -10,6 +10,8 @@ import { contains, realPathOr } from "./paths";
 /** A window reload takes a few seconds. After this time, the session counts as closed. */
 export const RELOAD_MS = 20_000;
 const RETRY_MS = 250;
+/** The extension says in this time if events wait. */
+const ANSWER_MS = 1_000;
 
 export class NoSession extends Error {}
 
@@ -82,12 +84,16 @@ export function waitForEvents({ socket: file, pid }: Pick<Entry, "socket" | "pid
       if (printed === nothing) socket.destroySoon();
       resolve({ output, printed });
     };
-    const timer =
+    const nothingHappened = (): void => finish({ events: [], note: "The time is over. Nothing happened." });
+    let isOver = false;
+    let timer =
       timeoutMs === undefined
         ? undefined
         : setTimeout(() => {
+            isOver = true;
+            // The extension answers with the events that wait, or it closes the connection.
             sendLine(socket, { bye: true });
-            finish({ events: [], note: "The time is over. Nothing happened." });
+            timer = setTimeout(nothingHappened, socket.readyState === "open" ? ANSWER_MS : 0);
           }, timeoutMs);
     const connect = (): void => {
       socket = net.connect(file, () => {
@@ -111,6 +117,7 @@ export function waitForEvents({ socket: file, pid }: Pick<Entry, "socket" | "pid
       current.on("error", () => {});
       current.on("close", () => {
         if (isDone) return;
+        if (isOver) return nothingHappened();
         lostAt ??= Date.now();
         if (!isRunning(pid) || Date.now() - lostAt > reloadMs) return finish({ events: [{ type: "closed" }], note: 'VS Code closed the session. "pair start" opens it again.' });
         setTimeout(connect, RETRY_MS);
