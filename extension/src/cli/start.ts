@@ -8,6 +8,7 @@ import { readEntries } from "../core/home";
 import type { Raw } from "../core/json";
 import { isAlive } from "../core/link";
 import { expandHome, realPathOr } from "../core/paths";
+import { foldersOf, profileOf, profileProblem, type ProfileState } from "../core/profile";
 import { readSession, writeWorkspaceFile } from "../core/sessionFolder";
 
 export interface StartOptions {
@@ -18,6 +19,9 @@ export interface StartOptions {
   codeArgs: string[];
   timeoutMs: number;
 }
+
+/** VS Code notes the profile of a new window in this time. An older note can be there before. */
+const PROFILE_MS = 8_000;
 
 const PLACES = [
   "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
@@ -62,10 +66,12 @@ export async function start({ home, folder, code, codeArgs, timeoutMs }: StartOp
   const { info } = found;
   if (info.repos.length === 0) throw new Error(`No repository of this session is on this computer: ${info.missing.map((r) => `${r.id} (${r.root})`).join(", ")}.`);
   // If the window is open, this brings it to the front.
-  await run(findCode(code ?? process.env.SUPERCOMPLETE_CODE, process.env), [...codeArgs, writeWorkspaceFile(info)]);
+  const workspaceFile = writeWorkspaceFile(info);
+  await run(findCode(code ?? process.env.SUPERCOMPLETE_CODE, process.env), [...codeArgs, workspaceFile]);
 
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
+  const begin = Date.now();
+  let profile: ProfileState | undefined;
+  while (Date.now() < begin + timeoutMs) {
     const entry = readEntries(home).find((e) => realPathOr(e.folder) === realPathOr(folder));
     if (entry && (await isAlive(entry.socket))) {
       const answer = await ask(entry.socket, { command: "start" });
@@ -73,10 +79,14 @@ export async function start({ home, folder, code, codeArgs, timeoutMs }: StartOp
       if (problem) throw new Error(problem);
       return answer;
     }
+    if (Date.now() > begin + PROFILE_MS) {
+      profile = profileOf(workspaceFile, foldersOf(home));
+      if (profile?.isInstalled === false) throw new Error(profileProblem(profile, folder));
+    }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   throw new Error(
-    `VS Code opened, but the extension "Supercomplete" did not answer in ${timeoutMs / 1000} seconds. Usually the user must trust the folder first: click "Choose Trust..." in the window, or "Restricted Mode" at the bottom left, and then "Trust". Check that the extension is installed. Then run "pair start" again.`,
+    `VS Code opened, but the extension "Supercomplete" did not answer in ${timeoutMs / 1000} seconds. Usually the user must trust the folder first: click "Choose Trust..." in the window, or "Restricted Mode" at the bottom left, and then "Trust". Check that the extension is installed${profile ? ` in the profile "${profile.name}" of that window` : ""}. Then run "pair start" again.`,
   );
 }
 

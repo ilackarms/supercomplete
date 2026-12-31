@@ -29,6 +29,12 @@ When it starts, the extension writes the command to `~/.supercomplete/bin/pair`.
 
 It also has the skill `pair` for Claude Code. It asks one time before it copies the skill to `~/.claude/skills/pair`, or to `skills/pair` in `CLAUDE_CONFIG_DIR` when VS Code has this variable. A new version replaces the skill without a question only when nobody changed the copy. It never replaces another skill with this name, or a link. "Not Now" stops the question. "Supercomplete: Add the Skill /pair to Claude Code" adds the skill later.
 
+Each profile of VS Code has its own extensions, and a new window takes the profile of the last active window. If a session opens in a profile without the extension, `pair start` says so and names the profiles. Install the extension in that profile too, or choose another one:
+
+```sh
+~/.supercomplete/bin/pair start <folder> --code-arg --profile --code-arg Default
+```
+
 ## What you see
 
 The panel "Pair Session" is in the right side bar:
@@ -53,7 +59,8 @@ The editor does not move while you write code. Then the panel shows "Go there". 
 - Tab takes one block, and the next block of the place shows at once. One undo takes back one block. `supercomplete.suggest` set to `line` gives one line each time.
 - Write the code yourself, and the grey text shows the rest. Spaces do not count. When you give a variable, a parameter or a function another name, the rest uses your name.
 - Write something else, and the grey text goes away. It comes back when you go back to that text. Copilot can continue from your version, see below.
-- Lines that will go away have a red background and a line through them. Tab puts the new lines in and removes the old ones.
+- Lines that will go away have a red background and a line through them. Tab puts the new lines in and removes the old ones. When the agent suggests only a deletion, there is no grey code: "Tab deletes these lines" shows at the end of the lines, and Tab does that while the cursor is in them.
+- When the agent changes its mind about a place where you accepted a block already, its new code does not come beside yours. The extension refuses it and tells the agent what you have. Then the agent sends only the rest, or it suggests a change of your lines, and you decide with Tab.
 - At a key decision, the panel asks first. The code shows after your answer, or after "Show me".
 - When all code of a place is there, the panel says so. You decide when to go on.
 
@@ -81,7 +88,7 @@ The agent knows the plan, but its code fits only one way to write a place. Copil
 
 Copilot sends the draft to its service, like other code that it reads. The draft has the goal, the decisions, the reason for the place and the code. While a question waits for your answer, the draft has no code. The setting `supercomplete.draftFile` set to `false` turns the draft off. `pair end` deletes it.
 
-Without Copilot, the extension works as before. It is the same for a language where `github.copilot.enable` is off, and for an empty file, where Copilot suggests nothing.
+Without Copilot, the extension works as before. It is the same for a deletion, for a language where `github.copilot.enable` is off, and for an empty file, where Copilot suggests nothing.
 
 ## The command `pair`
 
@@ -109,7 +116,7 @@ An event stays on the disk until a `pair wait` has printed it. So nothing is los
 | `<session>/<name>.code-workspace` | The workspace. It turns on smooth scrolling, it keeps the Chat view of VS Code closed at the start, and it keeps the list of words closed while a grey text shows. You can change each setting there. |
 | `<session>/state.json`, `talk.jsonl` | The plan, the places, the events that wait, and the conversation |
 | `<session>/drafts/` | The draft for Copilot. Only you can open this folder. |
-| `~/.supercomplete/` | The command, a check value of the skill, and one socket for each open window. Only you can open this folder. |
+| `~/.supercomplete/` | The command, the folders of your VS Code, a check value of the skill, and one socket for each open window. Only you can open this folder. |
 | `~/.claude/skills/pair/SKILL.md` | The skill, after you clicked "Add" |
 
 `SUPERCOMPLETE_HOME` names another folder than `~/.supercomplete`, and `SUPERCOMPLETE_CODE` another VS Code command.

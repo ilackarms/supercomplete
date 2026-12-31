@@ -61,7 +61,9 @@ A place with the id of the current place changes the current place. Send ${LIMIT
 
   at        text: one line of the file as it is. line: its number, from 1. If the text moved, the nearest match counts.
             Leave "at" out for a file that does not exist yet.
-  where     "before", "after" (the default), or "replace". "lines" is the number of lines to replace, from the line in "at".
+  where     "before", "after" (the default), "replace" or "delete". For the last two, "lines" is the number of lines that go
+            away, from the line in "at". For "delete", leave "code" and "todo" out. The user sees the lines with a line
+            through them, and Tab deletes them.
   why       at most ${LIMITS.why} characters.
   code      optional: the code that shows as grey text. Tab takes it block by block. A block ends at an empty line or
             where its brackets close. Write it as it must be in the file, with the empty lines at its start or end.
@@ -69,8 +71,14 @@ A place with the id of the current place changes the current place. Send ${LIMIT
   todo      optional: a TODO comment. It shows as grey text, before the code.
   ask       optional: a question. The code shows after the user answers or clicks "Show me".
 
-To give new code for the current place, send the same id and the same "at" again. The code is all code of the place, if it
-starts with what the user wrote. If not, it goes on after the code of the user.
+To give new code for the current place, send the same id again. What you send depends on what the user has there already:
+  nothing yet               all code, with the same "at".
+  the start of your code    all code, with the same "at". The grey text shows what is not there yet.
+  something else            only the rest, with the same "at" and "continues": true. It goes on after the code of the user.
+                            Or all code, with "where": "replace" and the lines of the user in "at" and "lines". That
+                            changes their code.
+You do not always know what the user has. If the new code would come beside theirs, nothing changes: "suggestion" in the
+answer starts with "refused", "theirs" has their code with its lines, and "notes" says what you can send.
 
 "suggestion" in the answer tells what the user sees at the current place. "adapted: Copilot starts from this code" means
 that the user wrote a place before it in another way. "adapted" is the list of the places that wait and have the same

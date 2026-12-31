@@ -4,6 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { homeFolder, installCommand, prepareHome } from "./core/home";
 import { expandHome } from "./core/paths";
+import { noteFolders, userFolderOf } from "./core/profile";
 import { listSessions, readSession, workspaceFileOf, writeWorkspaceFile, type SessionInfo } from "./core/sessionFolder";
 import { Panel } from "./panel";
 import { PlanPage } from "./planPage";
@@ -37,6 +38,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<App | 
 
   try {
     prepareHome(home);
+    const user = userFolderOf(context.globalStorageUri.fsPath);
+    if (user) noteFolders(home, { user, extensions: path.dirname(context.extensionPath) });
     installCommand(home, context.asAbsolutePath("out/pair.js"), runtime());
     // Another home is for tests and for the example. They leave the skills of the user alone.
     if (!process.env.SUPERCOMPLETE_HOME) void bringSkill(context, home, false);

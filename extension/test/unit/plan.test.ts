@@ -52,3 +52,16 @@ test("a chain runs back in the next row, and other shapes go in ranks", () => {
   const circle = [{ id: "a", to: ["b"] }, { id: "b", to: ["a"] }];
   assert.equal(layoutOf(circle, 2).cells.length, 2);
 });
+
+test("a deletion needs a line, and it has no code", () => {
+  const gone = { ...place, code: undefined, todo: undefined, where: "delete", lines: 3 };
+  assert.deepEqual([value(parsePlaces(gone, repos))[0]!.where, value(parsePlaces(gone, repos))[0]!.lines], ["delete", 3]);
+  assert.match(problems(parsePlaces({ ...gone, at: undefined }, repos)), /"at" must name the first line/);
+  assert.match(problems(parsePlaces({ ...gone, code: "a();" }, repos)), /use "replace"/);
+});
+
+test("continues", () => {
+  assert.equal(value(parsePlaces({ ...place, continues: true }, repos))[0]!.continues, true);
+  assert.equal("continues" in value(parsePlaces({ ...place, continues: false }, repos))[0]!, false);
+  assert.match(problems(parsePlaces({ ...place, continues: "yes" }, repos)), /continues must be true or false/);
+});

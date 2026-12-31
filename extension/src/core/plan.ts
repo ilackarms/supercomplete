@@ -19,7 +19,7 @@ export interface Plan {
   open: string[];
 }
 
-export type Where = "before" | "after" | "replace";
+export type Where = "before" | "after" | "replace" | "delete";
 
 export interface Place {
   id: string;
@@ -31,14 +31,16 @@ export interface Place {
   /** Not there for a new file. Lines count from 1. */
   at?: { text: string; line: number };
   where: Where;
-  /** For "replace": how many lines, with the line of `at`. */
+  /** For "replace" and "delete": how many lines, with the line of `at`. */
   lines: number;
   todo: string;
   ask: string;
   code: string;
+  /** The code goes on after what the user wrote at this place. */
+  continues?: boolean;
 }
 
-export const LIMITS = { goal: 200, parts: 6, title: 60, details: 5, detail: 90, points: 8, point: 140, places: 5, why: 400, todo: 200, ask: 300, code: 8000, lines: 60 };
+export const LIMITS = { goal: 200, parts: 6, title: 60, details: 5, detail: 90, points: 8, point: 140, places: 5, why: 400, todo: 200, ask: 300, code: 8000, lines: 300 };
 
 export type Checked<T> = { value: T } | { problems: string[] };
 
@@ -120,11 +122,11 @@ export function parsePlaces(raw: unknown, repos: readonly string[]): Checked<Pla
     const at = entries.length > 1 ? `[${i}].` : "";
     const place = asObject(entry);
     if (!place) check.problems.push(`${at || "The place "}must be an object.`);
-    const { repo, file, where = "after", lines = 1, at: anchor } = place ?? {};
+    const { repo, file, where = "after", lines = 1, at: anchor, continues } = place ?? {};
     if (!repos.includes(asText(repo))) check.problems.push(`${at}repo is ${JSON.stringify(repo)}. The repositories are: ${repos.join(", ")}.`);
-    if (where !== "before" && where !== "after" && where !== "replace") check.problems.push(`${at}where must be "before", "after" or "replace".`);
+    if (where !== "before" && where !== "after" && where !== "replace" && where !== "delete") check.problems.push(`${at}where must be "before", "after", "replace" or "delete".`);
     if (!Number.isInteger(lines) || (lines as number) < 1 || (lines as number) > LIMITS.lines) {
-      check.problems.push(`${at}lines is the number of lines to replace, from 1 to ${LIMITS.lines}.`);
+      check.problems.push(`${at}lines is the number of lines to replace or delete, from 1 to ${LIMITS.lines}.`);
     }
     const spot = asObject(anchor);
     if (anchor !== undefined && (!asText(spot?.text).trim() || !Number.isInteger(spot?.line) || (spot!.line as number) < 1)) {
@@ -132,6 +134,11 @@ export function parsePlaces(raw: unknown, repos: readonly string[]): Checked<Pla
     }
     if (asText(spot?.text).trim().includes("\n")) check.problems.push(`${at}at.text must be one line of the file.`);
     const code = asText(place?.code);
+    if (where === "delete") {
+      if (anchor === undefined) check.problems.push(`${at}where is "delete", so "at" must name the first line that goes away.`);
+      if (code.trim() || asText(place?.todo).trim()) check.problems.push(`${at}where is "delete", so there can be no code and no todo. To put other lines there, use "replace".`);
+    }
+    if (continues !== undefined && typeof continues !== "boolean") check.problems.push(`${at}continues must be true or false.`);
     if (code.length > LIMITS.code) check.problems.push(`${at}code has ${code.length} characters. The limit is ${LIMITS.code}. Make the place smaller.`);
     return {
       id: check.id(place?.id, `${at}id`),
@@ -145,6 +152,7 @@ export function parsePlaces(raw: unknown, repos: readonly string[]): Checked<Pla
       todo: check.text(place?.todo, LIMITS.todo, `${at}todo`),
       ask: check.text(place?.ask, LIMITS.ask, `${at}ask`),
       code,
+      ...(continues === true && { continues }),
     };
   });
   if (new Set(places.map((p) => p.id)).size < places.length) check.problems.push("Two places have the same id.");

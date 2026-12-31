@@ -106,6 +106,7 @@ A session has a folder in `~/pair-sessions`, outside your repositories. You can 
 | Problem | Do this |
 |---|---|
 | VS Code opens, but the panel "Pair Session" is not there | Click "Restricted Mode" at the bottom left, and then "Trust". Then write "continue" in the chat. |
+| The window has another VS Code profile, and Supercomplete is not in it | Install "Supercomplete" in the profile of that window too. The gear at the bottom left shows the profile. Then write "continue" in the chat. |
 | "Claude is not connected" | Write "continue" in the chat. Your messages are kept. |
 | "Claude is working" for a long time | Look at the chat. It may wait for a permission. |
 | Claude Code does not know `/pair` | Run "Supercomplete: Add the Skill /pair to Claude Code" in VS Code. Then start a new Claude Code session. |
@@ -117,7 +118,7 @@ Please [open an issue](https://github.com/ilackarms/supercomplete/issues) for ev
 ## Safety
 
 - The extension has no telemetry and opens no network port. The chat talks to it through a local socket that only you can open.
-- The extension writes nothing in your code files, except the indentation before your first key at a place. All other code comes from your keys.
+- The extension writes nothing in your code files, except the indentation before your first key at a place. All other changes come from your keys.
 - The `pair` command cannot run other commands. The chat itself is a normal Claude Code session, with the permissions that you give it.
 - Claude Code and Copilot send code to their services, as they always do.
 

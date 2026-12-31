@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { changesIn, placesToAdapt, type Written } from "./core/adapt";
@@ -11,12 +12,13 @@ import { Events, Link, type EventType } from "./core/link";
 import { realPathOr } from "./core/paths";
 import { parsePlaces, parsePlan, type Checked, type Place } from "./core/plan";
 import { appendTalk, readState, readTalk, writeState, type Repo, type SessionInfo, type State, type TalkEntry } from "./core/sessionFolder";
+import { hasCode } from "./core/spot";
 import { lowAfter, wakes } from "./core/wake";
 import { DraftFile } from "./draft";
 import { Editor } from "./editor";
 import { itemOf, placeView, planView, type Panel, type PanelMessage } from "./panel";
 import type { PlanPage } from "./planPage";
-import { hasCode, Suggester } from "./suggest";
+import { Suggester, type Theirs } from "./suggest";
 
 const MAX_SAY = 100_000;
 /** Copilot starts with the window. If it takes longer than this, the draft does not wait for it. */
@@ -60,6 +62,10 @@ export class PairSession implements vscode.Disposable {
     // It must see each change before the editor does, because the marks follow it.
     this.suggester = new Suggester(extensionId);
     this.suggester.onFinished = (written) => this.finished(written);
+    this.suggester.onKept = (kept) => {
+      this.state.kept = kept;
+      this.save();
+    };
     this.suggester.onEdited = () => {
       if (this.isAdapted && this.suggester.canShow !== this.canShowDraft) this.refresh();
     };
@@ -142,7 +148,7 @@ export class PairSession implements vscode.Disposable {
     const { plan, current, next, ended } = this.state;
     const place = current ?? next[0];
     if (ended || !place || !this.hasDraft) return this.draft.set(undefined);
-    const isShown = place === current && !this.isHidden && hasCode(place);
+    const isShown = place === current && !this.isHidden && hasCode(place) && place.where !== "delete";
     this.draft.set({ name: draftName(place), text: (language) => draftText(place, plan, isShown, language) }, next.map(draftName));
   }
 
@@ -270,6 +276,10 @@ export class PairSession implements vscode.Disposable {
     this.save();
     this.refresh();
     this.suggester.reveal();
+    // The lines that go away get their mark only now.
+    const { current } = this.state;
+    const repo = current && this.repoOf(current);
+    if (repo) this.editor.markAgain(current, repo);
   }
 
   /** All code of the place is there. */
@@ -343,6 +353,7 @@ export class PairSession implements vscode.Disposable {
     const place = state.started && state.wantsNext ? state.next.shift() : undefined;
     if (place) {
       state.current = place;
+      state.kept = undefined;
       state.wantsNext = false;
       state.answered = undefined;
       state.finished = false;
@@ -363,7 +374,7 @@ export class PairSession implements vscode.Disposable {
     const { current, finished } = this.state;
     const file = current && this.fileOf(current);
     const key = file ? realPathOr(file.full) : "";
-    this.suggester.set(key ? current : undefined, key, { isHidden: this.isHidden, isFinished: finished, isAdapted: this.isAdapted });
+    this.suggester.set(key ? current : undefined, key, { isHidden: this.isHidden, isFinished: finished, isAdapted: this.isAdapted, kept: this.state.kept });
   }
 
   /** The student clicked to see a place. */
@@ -408,7 +419,7 @@ export class PairSession implements vscode.Disposable {
       this.link.resume();
       this.save();
       this.register();
-      this.refresh();
+      this.checkAgain();
     }
     const root = ({ id, root: folder }: Repo): [string, string] => [id, folder];
     return {
@@ -432,29 +443,32 @@ export class PairSession implements vscode.Disposable {
     return {};
   }
 
-  private setPlaces(raw: unknown): object {
+  private async setPlaces(raw: unknown): Promise<object> {
     const { state } = this;
     const all = unwrap(parsePlaces(raw, this.repoIds), "The places did not change.");
+    await this.openCurrent(all);
     // The agent does not know these events yet, so it cannot want to go back there.
     const left = state.events.flatMap((e) => (e.type === "next" ? [e.place] : []));
     const places = all.filter((p) => !left.includes(p.id));
     const notes = all.flatMap((place) => (places.includes(place) ? this.check(place) : [`${place.id}: the user left this place already, so it does not come again.`]));
     const same = places.find((p) => p.id === state.current?.id);
     const next = places.filter((p) => p !== same);
+    const theirs = same && this.conflict(same);
     const unseen = changesIn(state.events);
-    const isKnown = (id: string): boolean => places.some((p) => p.id === id);
+    const isKnown = (id: string): boolean => places.some((p) => p.id === id && !(theirs && p === same));
     const wrong = unseen.flatMap((change) => placesToAdapt(next.filter((p) => p.id !== change.place), change));
     const marks = [...new Set([...state.adapted, ...wrong])];
     state.adapted = marks.filter((id) => (isKnown(id) ? unseen.length > 0 : next.length === 0 || id === state.current?.id));
-    const stale = places.map((p) => p.id).filter((id) => state.adapted.includes(id));
+    const stale = places.map((p) => p.id).filter(isKnown).filter((id) => state.adapted.includes(id));
     if (stale.length > 0) {
       const changed = [...new Set(unseen.map((c) => c.place))].join(", ");
       notes.push(`${stale.join(", ")}: this code can be wrong. The user changed the code of ${changed}, and you do not have that event yet. It comes with the next "pair wait" that ends. Send these places again after that.`);
     }
-    if (same) {
+    if (same && !theirs) {
       const old = state.current!;
       if (same.ask !== old.ask) state.answered = undefined;
-      if (same.code !== old.code || same.todo !== old.todo) state.finished = false;
+      if (same.code !== old.code || same.todo !== old.todo || same.where !== old.where || (same.where === "delete" && (same.lines !== old.lines || same.at!.text !== old.at?.text))) state.finished = false;
+      if (same.code !== old.code || same.todo !== old.todo || same.where !== old.where || same.lines !== old.lines || same.at?.text !== old.at?.text || same.at?.line !== old.at?.line) state.kept = undefined;
       state.current = same;
       if (state.started) {
         this.prepare();
@@ -467,15 +481,36 @@ export class PairSession implements vscode.Disposable {
       state.low = 0;
     }
     const moved = this.advance();
+    const refused = moved ? undefined : theirs;
+    if (refused) notes.unshift(refusal(same!, refused));
     return {
       place: state.current?.id ?? null,
-      ...(state.current && { suggestion: this.suggestionState() }),
+      ...(state.current && { suggestion: refused ? "refused: the user has code there already. See notes." : this.suggestionState() }),
+      ...(refused && { theirs: refused }),
       next: state.next.map((p) => p.id),
       ...this.adaptedNext,
       ...(moved && { moved: true }),
       ...(!state.started && { note: "The first place opens when the user clicks Start." }),
       ...(notes.length > 0 && { notes }),
     };
+  }
+
+  /** VS Code forgets a file some time after its tab closed. What the student has at the place must be known. */
+  private async openCurrent(places: readonly Place[]): Promise<void> {
+    const same = this.state.started ? places.find((p) => p.id === this.state.current?.id) : undefined;
+    const file = same && this.fileOf(same);
+    if (!file || this.editor.languageOf(file) !== undefined || !fs.existsSync(file.full)) return;
+    try {
+      await vscode.workspace.openTextDocument(vscode.Uri.file(file.full));
+    } catch {
+      // The editor says why when the student goes there.
+    }
+  }
+
+  /** New code for the current place must not come beside code that the student has there already. */
+  private conflict(place: Place): Theirs | undefined {
+    const file = this.state.started ? this.fileOf(place) : undefined;
+    return file && this.suggester.conflict(place, realPathOr(file.full));
   }
 
   /** The places that wait and that do not fit the code of the student. */
@@ -489,8 +524,10 @@ export class PairSession implements vscode.Disposable {
     const { current, finished } = this.state;
     if (!current || !hasCode(current)) return "none: this place has no code";
     if (this.isHidden) return "waits: it shows when the user answers the question or clicks Show me";
-    if (finished) return "complete: all code is there";
-    if (this.suggester.isLost) return 'none: the line of "at" is not in the file';
+    if (finished) return current.where === "delete" ? "complete: the lines are gone" : "complete: all code is there";
+    const { isLost } = this.suggester;
+    if (isLost && this.suggester.isUncertain) return "none: the file changed while the window was closed, so the place is not certain. Look at the file, and send only what is missing there, with an \"at\" that is right now";
+    if (isLost) return 'none: the line of "at" is not in the file';
     return this.isAdapted ? "adapted: Copilot starts from this code" : "shows";
   }
 
@@ -554,6 +591,10 @@ export class PairSession implements vscode.Disposable {
     this.suggester.dispose();
     this.editor.dispose();
   }
+}
+
+function refusal(place: Place, { at, lines }: Theirs): string {
+  return `${place.id}: the place did not change, and the new code does not show. The user already has code there ("theirs"), and the new code does not start with it. Both would be in the file. Send the place again in one of two ways. To go on after their code: only the rest, with "continues": true and without a "todo" that is there. To change their code: all code, with "where": "replace", "at": ${JSON.stringify(at)}, "lines": ${lines}.`;
 }
 
 /** An event says "complete" already, so it needs only what differs from the suggestion. */

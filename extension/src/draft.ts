@@ -7,6 +7,8 @@ import { commentLine } from "./core/tokens";
 const KNOWN_MS = 700;
 /** VS Code looks for files with unsaved text this long after a change, and opens a tab for each one. */
 const LOOK_MS = 800;
+/** A small file needs much less. */
+const SAVE_MS = 2_000;
 
 export interface Draft {
   name: string;
@@ -84,7 +86,7 @@ export class DraftFile implements vscode.Disposable {
   }
 
   private async replace(name: string, textIn: Draft["text"]): Promise<void> {
-    const document = await this.open(name);
+    const document = await this.openNow(name);
     const text = textIn(document.languageId);
     if (this.last?.name === name && this.last.text === text) return;
     const file = draftFile(this.session, name);
@@ -94,9 +96,26 @@ export class DraftFile implements vscode.Disposable {
     if (performance.now() > this.nextLook) this.nextLook = performance.now() + LOOK_MS;
     const edit = new vscode.WorkspaceEdit();
     edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), text);
-    if (!(await vscode.workspace.applyEdit(edit)) || !(await document.save())) throw new Error(`${file} cannot be saved.`);
+    const save = async (): Promise<boolean> => (await vscode.workspace.applyEdit(edit)) && document.save();
+    // A closed document cannot be saved.
+    const isSaved = await inTime(save().catch((error: Error) => {
+      if (!document.isClosed) throw error;
+    }), SAVE_MS);
+    // When VS Code closed the document in the meantime, `closed` writes the draft in a new one.
+    if (document.isClosed) return;
+    if (!isSaved) throw new Error(`${file} cannot be saved.`);
     fs.chmodSync(file, 0o600);
     this.last = { name, text };
+  }
+
+  /** VS Code can close the document while Copilot gets to know it. */
+  private async openNow(name: string): Promise<vscode.TextDocument> {
+    for (;;) {
+      const opened = this.open(name);
+      const document = await opened;
+      if (!document.isClosed) return document;
+      if (this.documents.get(name) === opened) this.documents.delete(name);
+    }
   }
 
   /** Another file can also make VS Code look. A tab that a person opens is the active one, and it stays. */
@@ -113,12 +132,18 @@ export class DraftFile implements vscode.Disposable {
     const name = [...this.documents.keys()].find((n) => uri.fsPath === draftPath(this.session, n));
     if (name === undefined) return;
     this.documents.delete(name);
-    if (this.last?.name !== name) return;
-    this.last = undefined;
-    this.set(this.wanted);
+    if (this.last?.name === name) this.last = undefined;
+    if (this.wanted?.name === name) this.set(this.wanted);
   }
 
   dispose(): void {
     this.subscription.dispose();
   }
+}
+
+/** Undefined when the answer does not come in this time. */
+export function inTime<T>(answer: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), ms)));
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }

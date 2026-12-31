@@ -105,7 +105,7 @@ async function run(phase, open) {
   ];
   return new Promise((resolve, reject) => {
     const child = spawn(app, args, { env, stdio: ["ignore", "pipe", "pipe"] });
-    const timer = setTimeout(() => child.kill(), 400_000);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 600_000);
     const show = (chunk) => {
       for (const line of chunk.toString().split("\n")) if (/^\s*(ok|not ok|#|\|)/.test(line)) console.log(line);
     };

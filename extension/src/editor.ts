@@ -17,6 +17,8 @@ interface Mark {
   place: Place;
   range: LineRange;
   old?: LineRange;
+  /** The lines of a deletion are gone, and the other lines have no part in it. */
+  isGone?: boolean;
 }
 
 /** Follows what the student sees and changes in the editor, and marks lines for the agent. It never changes a file. */
@@ -242,13 +244,13 @@ export class Editor implements vscode.Disposable {
   private markOf(place: Place, key: string): Mark {
     const document = this.open(key);
     const lines = document && this.linesAt(document, place);
-    return { key, place, range: lines?.written ?? lines?.old ?? this.rangeOf(place, this.textNow(key).split(/\r?\n/)), ...(lines?.old && { old: lines.old }) };
+    return { key, place, range: lines?.written ?? lines?.old ?? this.rangeOf(place, this.textNow(key).split(/\r?\n/)), ...(lines?.old && { old: lines.old }), ...(place.where === "delete" && !lines?.old && !lines?.written && { isGone: true }) };
   }
 
   private rangeOf({ at, where, lines }: Place, text: readonly string[]): LineRange {
     const last = Math.max(0, text.length - 1);
     const from = at ? (findLine(text, at.text, at.line - 1) ?? Math.min(at.line - 1, last)) : 0;
-    return { from, to: where === "replace" ? Math.min(from + lines - 1, last) : from };
+    return { from, to: where === "replace" || where === "delete" ? Math.min(from + lines - 1, last) : from };
   }
 
   private editorOf(key: string): vscode.TextEditor | undefined {
@@ -286,7 +288,7 @@ export class Editor implements vscode.Disposable {
 
   private drawMark(): void {
     for (const editor of vscode.window.visibleTextEditors) {
-      const isHere = this.marked && this.keyOf(editor.document) === this.marked.key;
+      const isHere = this.marked && !this.marked.isGone && this.keyOf(editor.document) === this.marked.key;
       const rangesOf = (lines: LineRange | undefined): vscode.Range[] =>
         isHere && lines ? [new vscode.Range(clampLine(editor.document, lines.from + 1), 0, clampLine(editor.document, lines.to + 1), Number.MAX_SAFE_INTEGER)] : [];
       editor.setDecorations(this.decoration, rangesOf(this.marked?.range));

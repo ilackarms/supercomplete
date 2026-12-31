@@ -59,6 +59,18 @@ const click = async (label: string): Promise<void> => {
 const card = async (): Promise<string> => (await webview("textarea")).evaluate("doc.querySelector('.place').textContent");
 const setting = (name: string, value: unknown): Thenable<void> => vscode.workspace.getConfiguration().update(name, value, vscode.ConfigurationTarget.Global);
 
+/** Forgets the place and finds it again, as after "Reload Window". */
+async function reload(kept?: unknown): Promise<void> {
+  const session = app.session as any;
+  if (kept) session.state.kept = kept;
+  session.suggester.set(undefined);
+  session.checkAgain();
+  const { current } = session.state;
+  session.editor.markAgain(current, session.repoOf(current));
+  session.suggester.arrive();
+  await sleep(500);
+}
+
 const FILE = "function run(m) {\n  open();\n\n  send(m);\n}\n";
 const CHECK = "const { allowed } = limiter.check(m);\nif (!allowed) {\n  return busy(m);\n}";
 const before = { at: { text: "send(m);", line: 4 }, where: "before" };
@@ -295,13 +307,354 @@ export const tests: [string, () => Promise<void>][] = [
       assert.deepEqual([event.type, event.place, event.code], ["suggest", `w${count}`, "  const { allowed } = zz.ok(m);"]);
       assert.match(event.expected, /^limiter\.check\(m\);\n {2}if \(!allowed\)/);
       assert.match(event.at, /^gateway\/src\/w\d+\.mjs:4$/);
-      const answer = await pair(["go"], { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...before, code: "if (!allowed) return zz.no(m);" });
+      const answer = await pair(["go"], { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...before, code: "if (!allowed) return zz.no(m);", continues: true });
       assert.equal(answer.suggestion, "shows");
       await shows("\n  if (!allowed) return zz.no(m);");
       await key("Tab");
       await until("both", () => text().includes("  const { allowed } = zz.ok(m);\n  if (!allowed) return zz.no(m);\n  send(m);"));
       const [finished] = await drain();
       assert.deepEqual([finished.type, finished.complete, finished.place], ["finished", true, `w${count}`]);
+    },
+  ],
+  [
+    "new code for a place where the student took a block already: it is refused, and nothing comes twice",
+    async () => {
+      await go({ ...before, code: "type(m);\n\nuse(m);" }, { text: FILE });
+      await shows("\n  type(m);\n\n  ");
+      await key("Tab");
+      await shows("use(m);");
+      const taken = text();
+      const file = `src/w${count}.mjs`;
+      const again = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file, ...before };
+      const next = { ...again, id: `w${count}-next`, title: "The next" };
+      const refused = await pair(["go"], [{ ...again, code: "type(m, 2);\n\nuse(m, 2);" }, next]);
+      assert.match(refused.suggestion, /^refused/);
+      assert.deepEqual(refused.theirs, { code: "  type(m);\n\n  ", at: { text: "type(m);", line: 4 }, lines: 3 });
+      assert.match(refused.notes[0], /"continues": true.*"where": "replace", "at": \{"text":"type\(m\);","line":4\}, "lines": 3/);
+      assert.deepEqual(refused.next, [next.id], "the other places are there");
+      assert.equal(text(), taken);
+      await shows("use(m);");
+      // The same code again is no new code.
+      assert.equal((await pair(["go"], { ...again, code: "type(m);\n\nuse(m);" })).suggestion, "shows");
+      // Code that starts with theirs goes on from there.
+      assert.equal((await pair(["go"], { ...again, code: "type(m);\n\nuse(m, 1);" })).suggestion, "shows");
+      await shows("use(m, 1);");
+      // The answer to the refusal changes their line. The student decides with Tab.
+      const change = { ...again, code: "type(m, 2);\n\nuse(m, 2);", where: "replace", at: refused.theirs.at, lines: refused.theirs.lines };
+      const changed = await pair(["go"], change);
+      assert.equal(changed.suggestion, "shows", JSON.stringify(changed));
+      assert.equal(changed.notes, undefined);
+      assert.deepEqual(app.session!.mark!.old, { from: 3, to: 5 });
+      await shows("\n  type(m, 2);\n\n  ");
+      await key("Tab");
+      await shows("use(m, 2);");
+      // The agent sends the current place again with others, as it often does.
+      assert.equal((await pair(["go"], [change, next])).suggestion, "shows");
+      await shows("use(m, 2);");
+      await key("Tab");
+      await until("each line one time", () => text().match(/type\(/g)?.length === 1 && text().match(/use\(/g)?.length === 1 && text().includes("  type(m, 2);\n\n  use(m, 2);"));
+    },
+  ],
+  [
+    "the student takes more of the old code before the agent answers the refusal",
+    async () => {
+      await go({ ...before, code: "one(m);\n\ntwo(m);\n\nthree(m);" }, { text: FILE });
+      await key("Tab");
+      await shows("two(m);\n\n  ");
+      const again = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...before };
+      const first = await pair(["go"], { ...again, code: "one(m, 2);\n\ntwo(m, 2);" });
+      assert.equal(first.theirs.lines, 3);
+      await key("Tab");
+      await shows("three(m);");
+      const rest = await pair(["go"], { ...again, code: "two(m, 2);", continues: true });
+      assert.deepEqual([rest.theirs?.code, rest.theirs?.lines], ["  one(m);\n\n  two(m);\n\n  ", 5]);
+      const all = { ...again, code: "one(m, 2);\n\ntwo(m, 2);", where: "replace", at: first.theirs.at };
+      await key("Tab");
+      await until("three", () => text().includes("three(m);"));
+      // The same place again says nothing about the lines.
+      await pair(["go"], { ...again, code: "one(m);\n\ntwo(m);\n\nthree(m);" });
+      const old = await pair(["go"], { ...all, lines: rest.theirs.lines });
+      assert.equal(old.theirs?.lines, 5);
+      assert.equal((await pair(["go"], { ...all, lines: 5 })).suggestion, "shows");
+      await key("Tab");
+      await shows("two(m, 2);");
+      await key("Tab");
+      await until("the new code", () => text() === "function run(m) {\n  open();\n\n  one(m, 2);\n\n  two(m, 2);\n  send(m);\n}\n");
+    },
+  ],
+  [
+    "a deletion: Tab deletes the marked lines, and one undo brings them back",
+    async () => {
+      const gone = "function run(m) {\n  open();\n\n}\n";
+      const place = { at: { text: "send(m);", line: 4 }, where: "delete" };
+      await go(place, { text: FILE });
+      await until("the mark", () => app.session!.mark!.old?.from === 3 && app.session!.mark!.old.to === 3);
+      assert.equal(await ghost(), "");
+      assert.equal((await pair(["look"])).suggestion, "shows");
+      await drain();
+      await sleep(300);
+      await key("Tab");
+      await until("no line", () => text() === gone);
+      await until("no mark", () => app.session!.mark?.old === undefined);
+      const [event] = await drain();
+      assert.deepEqual([event.type, event.complete, "code" in event], ["finished", true, false]);
+      assert.equal((await pair(["look"])).suggestion, "complete: the lines are gone");
+      // Tab is the usual Tab again.
+      await key("Tab");
+      await until("a tab", () => text() !== gone && text().replace(/[ \t]/g, "") === gone.replace(/[ \t]/g, ""));
+      await undo();
+      await until("no tab", () => text() === gone);
+      await undo();
+      await until("the line", () => text() === FILE);
+      await until("the mark again", () => app.session!.mark!.old?.from === 3);
+      await sleep(300);
+      await key("Tab");
+      await until("no line again", () => text() === gone);
+    },
+  ],
+  [
+    "a deletion of several lines, at the end of a file, in parts, and only at the place",
+    async () => {
+      const lines = "a();\nb();\n\nc();";
+      await go({ at: { text: "b();", line: 2 }, where: "delete", lines: 3 }, { text: lines });
+      await until("the mark", () => app.session!.mark!.old?.from === 1 && app.session!.mark!.old.to === 3);
+      await sleep(300);
+      await key("Tab");
+      await until("the rest", () => text() === "a();");
+      await undo();
+      await until("the lines", () => text() === lines);
+      await until("the mark again", () => app.session!.mark!.old?.from === 1 && app.session!.mark!.old.to === 3);
+      // Away from the lines, Tab is the usual Tab.
+      editor().selection = new vscode.Selection(0, 0, 0, 0);
+      await sleep(300);
+      await key("Tab");
+      await until("a tab", () => /^\s+a\(\);\nb/.test(text()));
+      await undo();
+      // One line by hand, and the rest with Tab.
+      editor().selection = new vscode.Selection(1, 0, 1, 0);
+      await vscode.commands.executeCommand("editor.action.deleteLines");
+      await until("two lines", () => text() === "a();\n\nc();");
+      await until("the mark of the rest", () => app.session!.mark!.old?.from === 2);
+      assert.equal((await pair(["look"])).written, "part");
+      editor().selection = new vscode.Selection(2, 2, 2, 2);
+      await sleep(300);
+      await key("Tab");
+      await until("one line", () => text().trim() === "a();");
+      assert.equal((await pair(["look"])).written, "all");
+    },
+  ],
+  [
+    "the student keeps a line in another version: the same place again does not mark it, for a deletion and a replace",
+    async () => {
+      for (const place of [{ where: "delete" }, { where: "replace", code: "stop(m);" }]) {
+        await go({ at: { text: "send(m);", line: 4 }, ...place }, { text: FILE });
+        await until("the mark", () => app.session!.mark!.old?.from === 3);
+        editor().selection = new vscode.Selection(3, 2, 3, 2);
+        await sleep(300);
+        await keys("await ");
+        const mine = FILE.replace("send(m);", "await send(m);");
+        await until("the text", () => text() === mine);
+        await pair(["go"], { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, at: { text: "send(m);", line: 4 }, ...place });
+        await sleep(300);
+        assert.equal(app.session!.mark!.old, undefined);
+        assert.equal((await pair(["look"])).written, "other");
+        assert.equal(text(), mine);
+      }
+    },
+  ],
+  [
+    "the place becomes a deletion while the cursor is in its lines",
+    async () => {
+      const place = { at: { text: "send(m);", line: 4 }, where: "replace", code: "stop(m);" };
+      await go(place, { text: FILE });
+      await shows("\n  stop(m);");
+      await pair(["go"], { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, at: place.at, where: "delete" });
+      await shows("");
+      await sleep(300);
+      await key("Tab");
+      await until("no line", () => text() === "function run(m) {\n  open();\n\n}\n");
+    },
+  ],
+  [
+    "new code for a file that the student closed",
+    async () => {
+      await go({ ...before, code: "one(m);\n\ntwo(m);" }, { text: FILE });
+      await shows("\n  one(m);\n\n  ");
+      await key("Tab");
+      await shows("two(m);");
+      const { document } = editor();
+      await document.save();
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      // VS Code keeps the file for 3 minutes, or until 50 others are open.
+      for (let i = 0; i < 60; i++) {
+        const small = path.join(base, `small-${i}.txt`);
+        fs.writeFileSync(small, "x");
+        await vscode.workspace.openTextDocument(small);
+      }
+      await wait("a closed file", () => document.isClosed, undefined, 60_000);
+      const again = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...before };
+      const refused = await pair(["go"], { ...again, code: "one(m, 2);\n\ntwo(m, 2);" });
+      assert.match(refused.suggestion, /^refused/);
+      assert.equal((await pair(["go"], { ...again, code: "two(m, 2);", continues: true })).suggestion, "shows");
+      app.panel.onMessage({ type: "go" });
+      await wait("the file", async () => editor()?.document.uri.fsPath === document.uri.fsPath && (await keyboardInEditor()));
+      await until("the rest", async () => (seen = await ghost()).includes("two(m, 2);"));
+      await key("Tab");
+      await until("each line one time", () => text().includes("two(m, 2);") && text().match(/one\(/g)?.length === 1 && text().match(/two\(/g)?.length === 1);
+    },
+  ],
+  [
+    "the rest can look like the start with other names, and it can have the TODO comment again",
+    async () => {
+      const first = { ...before, todo: "check the limit", code: "const first = read(m);\nuse(first);" };
+      await go(first, { text: FILE });
+      await key("Enter");
+      await keys("// TODO: check the limit");
+      await key("Enter");
+      await keys("const first = read(m);");
+      await key("Enter");
+      await keys("keep(first);");
+      await key("Escape");
+      const again = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...first };
+      const answer = await pair(["go"], { ...again, code: "const second = read(m);\nuse(second);", continues: true });
+      assert.equal(answer.suggestion, "shows", JSON.stringify(answer));
+      await shows("\n  const second = read(m);\n  use(second);");
+      await key("Tab");
+      const all = "  // TODO: check the limit\n  const first = read(m);\n  keep(first);\n  const second = read(m);\n  use(second);\n  send(m);";
+      await until("all lines", () => text().includes(all));
+      // The same place again, after the rest is there.
+      await pair(["go"], { ...again, code: "const second = read(m);\nuse(second);", continues: true });
+      await sleep(300);
+      assert.equal(await ghost(), "");
+      assert.ok(text().includes(all));
+      assert.equal((await pair(["look"])).suggestion, "complete: all code is there");
+      await reload();
+      assert.equal(await ghost(), "");
+      assert.equal((await pair(["look"])).written, "all");
+    },
+  ],
+  [
+    "a reload finds the rest between brackets again, and it shows nothing when the text is another one",
+    async () => {
+      await go({ ...before, code: "if (m) {\n  one(m);\n}" }, { text: FILE });
+      await key("Enter");
+      await keys("if (m) {");
+      await key("Enter");
+      await keys("mine(m);");
+      await key("Escape");
+      const again = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...before, code: "two(m);\n}", continues: true };
+      assert.equal((await pair(["go"], again)).suggestion, "shows");
+      const grey = "\n    two(m);";
+      await until("the rest", async () => (seen = await ghost()).startsWith(grey));
+      await sleep(700);
+      await reload();
+      await until("the rest again", async () => (seen = await ghost()).startsWith(grey));
+      await key("Tab");
+      const all = "  if (m) {\n    mine(m);\n    two(m);\n  }\n  send(m);";
+      await until("all lines", () => text().includes(all));
+      await sleep(700);
+      await reload();
+      assert.equal(await ghost(), "");
+      assert.equal((await pair(["look"])).written, "all");
+      // Something else changed the file.
+      const { kept } = (app.session as any).state;
+      await reload({ ...kept, hash: "other" });
+      assert.equal(await ghost(), "");
+      assert.ok(text().includes(all));
+    },
+  ],
+  [
+    "a reload after an own version, and after the end of the session: new code does not come beside it",
+    async () => {
+      for (const again of [reload, async () => {
+        await pair(["end"]);
+        await sleep(300);
+        app.session!.hello();
+        await sleep(500);
+      }]) {
+        await go({ ...before, code: "one(m);\n\ntwo(m);" }, { text: FILE });
+        await key("Enter");
+        await keys("one(m, 9);");
+        await key("Escape");
+        await sleep(700);
+        await again();
+        assert.equal((await pair(["look"])).written, "other");
+        const place = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...before };
+        const refused = await pair(["go"], { ...place, code: "one(m, 3);\n\ntwo(m, 3);" });
+        assert.equal(refused.theirs?.code, "  one(m, 9);", JSON.stringify(refused));
+      }
+    },
+  ],
+  [
+    "the rest in a new file goes on after the student saves it at once",
+    async () => {
+      const file = `src/w${count + 1}.mjs`;
+      await go({ code: "one();\n\ntwo();" }, { file });
+      await key("Tab");
+      await shows("two();");
+      const answer = await pair(["go"], { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file, code: "three();\n\nfour();", continues: true });
+      assert.equal(answer.suggestion, "shows", JSON.stringify(answer));
+      await until("the rest", async () => (seen = await ghost()).includes("three();"));
+      await key("Tab");
+      await key("s", { cmd: true });
+      // VS Code opens another document for the saved file, and its first grey text can still be from the old one.
+      await until("a file on the disk", () => fs.existsSync(path.join(folder, "gateway", file)) && editor()?.document.isUntitled === false);
+      await sleep(300);
+      await until("the last block", async () => (seen = await ghost()).includes("four();"));
+      await key("Tab");
+      await until("each line one time", () => ["one", "three", "four"].every((name) => text().split(`${name}();`).length === 2));
+    },
+  ],
+  [
+    "the agent corrects only the line number: the mark and the grey text go to that line",
+    async () => {
+      const lines = "a();\nx();\nb();\nx();\n";
+      for (const more of [{ where: "delete" }, { where: "before", code: "new(m);" }]) {
+        await go({ at: { text: "x();", line: 2 }, ...more }, { text: lines });
+        const again = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, at: { text: "x();", line: 4 }, ...more };
+        assert.equal((await pair(["go"], again)).suggestion, "shows");
+        app.panel.onMessage({ type: "go" });
+        await until("the cursor", () => editor().selection.active.line >= 2);
+        await sleep(400);
+        await key("Tab");
+        const wanted = more.where === "delete" ? "a();\nx();\nb();\n" : "a();\nx();\nb();\nnew(m);\nx();\n";
+        await until("the change at the right line", () => text() === wanted);
+      }
+    },
+  ],
+  [
+    "a reload in the middle of a deletion marks no other lines",
+    async () => {
+      const lines = "a();\nb();\nc();\nz();\nb();\n";
+      await go({ at: { text: "b();", line: 2 }, where: "delete", lines: 2 }, { text: lines });
+      await until("the mark", () => app.session!.mark!.old?.to === 2);
+      editor().selection = new vscode.Selection(1, 0, 1, 0);
+      await vscode.commands.executeCommand("editor.action.deleteLines");
+      await until("three lines", () => text() === "a();\nc();\nz();\nb();\n");
+      await sleep(700);
+      const { kept } = (app.session as any).state;
+      await reload();
+      assert.deepEqual(app.session!.mark!.old, { from: 1, to: 1 });
+      await reload({ ...kept, hash: "other" });
+      assert.equal(app.session!.mark?.old, undefined);
+    },
+  ],
+  [
+    "a deletion with a question: the mark comes after the answer",
+    async () => {
+      await go({ at: { text: "send(m);", line: 4 }, where: "delete", ask: "Do we still need it?" }, { text: FILE });
+      await until("the question", async () => (await card()).includes("Do we still need it?"));
+      assert.equal(app.session!.mark!.old, undefined);
+      await sleep(300);
+      await key("Tab");
+      await until("a tab", () => /send\(m\);\s*\n/.test(text()) && text() !== FILE);
+      await undo();
+      await click("Show me");
+      await until("the mark", () => app.session!.mark!.old?.from === 3);
+      await until("the keyboard in the editor", keyboardInEditor);
+      await sleep(300);
+      await key("Tab");
+      await until("no line", () => text() === "function run(m) {\n  open();\n\n}\n");
     },
   ],
   [
@@ -520,6 +873,13 @@ export const tests: [string, () => Promise<void>][] = [
 
 const DRAFT = path.join(folder, "drafts/now.mjs");
 const draft = (file = DRAFT): string => fs.readFileSync(file, "utf8");
+let files = 0;
+/** One more file for VS Code to open. */
+async function small(): Promise<string> {
+  const file = path.join(base, `small-${++files}.txt`);
+  await fs.promises.writeFile(file, "x");
+  return file;
+}
 const other = (text = "OTHER();"): Thenable<void> => vscode.commands.executeCommand("other.start", { text });
 /** Two places. The student writes the first one in another way, and goes on. */
 async function diverge(more: object = {}): Promise<{ first: string; second: string; send(more: object): Promise<any> }> {
@@ -580,6 +940,30 @@ tests.push(
       const opened = (): vscode.TextDocument => vscode.workspace.textDocuments.find((d) => d.uri.fsPath === python)!;
       await vscode.languages.setTextDocumentLanguage(opened(), "sql");
       await until("the draft one more time", () => draft(python).startsWith("-- Draft") && !opened().isDirty);
+    },
+  ],
+  [
+    "VS Code closes the draft at any moment, and the draft still gets each change",
+    async () => {
+      await go({ ...before, code: "answer();" }, { text: FILE });
+      // VS Code closes the oldest document without a tab when there are too many.
+      const fill = async (): Promise<void> => {
+        for (let k = 0; k < 60; k++) await vscode.workspace.openTextDocument(await small());
+      };
+      for (const pause of [0, 0, 300, 600, 750]) {
+        // The file is new each time, so the same document gets edits soon after it opens.
+        await setting("supercomplete.draftFile", false);
+        await until("the end of the draft", () => !fs.existsSync(DRAFT));
+        await setting("supercomplete.draftFile", undefined);
+        await until("the new draft", () => draft().includes("answer();"));
+        const filled = fill();
+        await sleep(pause);
+        const agreed = `Round ${++files}`;
+        await pair(["plan"], { ...plan, agreed: [agreed] });
+        await until("the change", () => draft().includes(agreed));
+        await filled;
+        await until("the change, still", () => draft().includes(agreed));
+      }
     },
   ],
   [
@@ -806,7 +1190,7 @@ tests.push(
 );
 
 const only = process.env.SUPERCOMPLETE_ONLY;
-if (only) tests.splice(0, tests.length, ...tests.filter(([name]) => name.includes(only)));
+if (only) tests.splice(0, tests.length, ...tests.filter(([name]) => new RegExp(only).test(name)));
 
 /** A test that failed must not change the next one. */
 export async function cleanUp(): Promise<void> {

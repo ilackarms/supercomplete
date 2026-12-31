@@ -82,7 +82,7 @@ The extension refuses more parts or details. The plan is a picture in the panel,
   "title": "Call the new decision",
   "why": "One or two sentences.",
   "repo": "gateway", "file": "src/gateway.mjs",
-  "at": { "text": "deliver(message);", "line": 25 }, "where": "before",  // before, after, or replace ("lines": how many, counted from "at")
+  "at": { "text": "deliver(message);", "line": 25 }, "where": "before",  // before, after, replace or delete ("lines": how many, counted from "at")
   "todo": "wire up the retry here when the agent side is ready",        // optional
   "ask": "Who should win when both say something?",                      // optional: a key decision
   "code": "..."                                                          // optional: the block that the agent suggests

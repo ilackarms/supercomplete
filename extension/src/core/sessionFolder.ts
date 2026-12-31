@@ -6,6 +6,7 @@ import { EVENT_TYPES, type EventType, type PairEvent } from "./link";
 import { replaceFile } from "./home";
 import { isDirectory, repoRoot } from "./paths";
 import { parsePlaces, parsePlan, type Checked, type Place, type Plan } from "./plan";
+import { parseKept, type Kept } from "./spot";
 import { lowAfter } from "./wake";
 
 export const SESSION_FILE = "session.json";
@@ -108,6 +109,8 @@ export interface State {
   ended: boolean;
   plan?: Plan;
   current?: Place;
+  /** Where the student is at the current place, for a reload. */
+  kept?: Kept;
   /** The student answered the question of the current place, or wanted to see the code without that. */
   answered?: "message" | "shown";
   /** The agent knows that the code of the current place is complete. */
@@ -137,6 +140,7 @@ export function readState(folder: string, repos: readonly string[]): State {
     ended: raw.ended === true,
     plan: plan && good(parsePlan(plan, repos)),
     current: raw.current ? good(parsePlaces(raw.current, repos))?.[0] : undefined,
+    ...(parseKept(raw.kept) && { kept: parseKept(raw.kept) }),
     answered: raw.answered === "message" || raw.answered === "shown" ? raw.answered : undefined,
     finished: raw.finished === true,
     next: places,

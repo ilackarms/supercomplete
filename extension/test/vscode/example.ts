@@ -161,7 +161,7 @@ async function main(): Promise<void> {
       events.push(...got);
       wakes++;
       if (got.some((e: any) => e.type === "suggest")) {
-        await pair(["go"], { ...places.find((p) => p.id === "wait"), code: "return Math.min(Math.max(seconds, 1), 60) * 1000;\n}" });
+        await pair(["go"], { ...places.find((p) => p.id === "wait"), code: "return Math.min(Math.max(seconds, 1), 60) * 1000;\n}", continues: true });
         await pair(["say"], "Good, that is shorter. I go on from your line.");
       }
       // Few places wait, or none. The student is at the place after the last "next".

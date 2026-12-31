@@ -2,7 +2,7 @@
   "name": "supercomplete",
   "displayName": "Supercomplete",
   "description": "Write a change in several repositories together with the agent of your chat. The agent leads through the code, and you write it.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "ilackarms",
   "private": true,
   "license": "MIT",
@@ -80,6 +80,11 @@
         "command": "supercomplete.addSkill",
         "title": "Add the Skill /pair to Claude Code",
         "category": "Supercomplete"
+      },
+      {
+        "command": "supercomplete.deleteLines",
+        "title": "Delete the Marked Lines",
+        "category": "Supercomplete"
       }
     ],
     "keybindings": [
@@ -103,6 +108,11 @@
         "command": "supercomplete.write",
         "key": "ctrl+alt+o",
         "when": "supercomplete.active"
+      },
+      {
+        "command": "supercomplete.deleteLines",
+        "key": "tab",
+        "when": "supercomplete.canDelete && editorTextFocus && !editorReadonly && !editorHasSelection && !suggestWidgetVisible && !inlineSuggestionVisible && !inSnippetMode && !editorTabMovesFocus"
       }
     ],
     "menus": {
@@ -126,6 +136,10 @@
         {
           "command": "supercomplete.showPlan",
           "when": "supercomplete.active"
+        },
+        {
+          "command": "supercomplete.deleteLines",
+          "when": "supercomplete.canDelete && !editorReadonly"
         }
       ],
       "view/title": [

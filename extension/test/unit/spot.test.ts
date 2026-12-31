@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Place } from "../../src/core/plan";
-import { aroundOf, findSpot, moveSpot, smallEdit, spaceAround, writtenAt, type FileStyle } from "../../src/core/spot";
+import { aroundOf, deletionAt, findSpot, moveSpot, parseKept, smallEdit, spaceAround, writtenAt, type FileStyle } from "../../src/core/spot";
 import { suggest } from "../../src/core/suggestion";
 
 const js: FileStyle = { tabs: false, size: 2, language: "javascript" };
@@ -16,7 +16,7 @@ function tabs(text: string, place: Partial<Place>, style = js): string[] {
   let cursor = spot.to;
   for (let i = 0; i < 20; i++) {
     const { from, hasOld } = writtenAt(text, spot);
-    const s = suggest(found.code.target, text.slice(from, cursor), text.slice(cursor, spot.to), aroundOf(text, spot, hasOld), "block");
+    const s = suggest(found.code!.target, text.slice(from, cursor), text.slice(cursor, spot.to), aroundOf(text, spot, hasOld), "block");
     if (!s) return all;
     const edit = { offset: cursor, removed: s.replaces, added: s.insert.length };
     text = text.slice(0, cursor) + s.insert + text.slice(cursor + s.replaces);
@@ -111,6 +111,54 @@ test("code that the student wrote already is found again", () => {
   assert.deepEqual([replaced.spot.from, replaced.spot.to], [8, 26]);
   const end = findSpot("open();\ncheck(m);\n", placeOf({ code }), js)!;
   assert.deepEqual([end.spot.from, end.spot.to], [8, 18]);
+});
+
+test("replace: new lines that start with the old line are found again", () => {
+  const place = { at: { text: "a();", line: 1 }, where: "replace" as const, lines: 2, code: "a();\nb(2);\nc();" };
+  assert.deepEqual(tabs("a();\nb();\nz();\n", place), ["a();\nb(2);\nc();|\nz();\n"]);
+  // The place still says 2 lines, but the code has 3. Nothing is left to show.
+  assert.deepEqual(tabs("a();\nb(2);\nc();\nz();\n", place), []);
+  // Fewer lines than before: the last old line is still there.
+  assert.equal(findSpot("a();\nb();\n", placeOf({ ...place, code: "a();" }), js)!.spot.old, "a();\nb();");
+});
+
+test("delete: the lines, and how far the student is", () => {
+  const text = "a();\nb();\n\nc();\nz();\n";
+  const { spot, code } = findSpot(text, placeOf({ at: { text: "b();", line: 2 }, where: "delete", lines: 3 }), js)!;
+  assert.deepEqual([spot.from, spot.to, spot.old, code], [5, 15, "b();\n\nc();", undefined]);
+  assert.deepEqual(deletionAt(text, spot), { state: "nothing", from: 5, to: 15 });
+  const after = (offset: number, removed: number, added: string): string => {
+    const next = text.slice(0, offset) + added + text.slice(offset + removed);
+    const at = deletionAt(next, moveSpot(spot, { offset, removed, added: added.length }));
+    return `${at.state}: ${next.slice(at.from, at.to)}`;
+  };
+  assert.equal(after(5, 11, ""), "all: ");
+  assert.equal(after(5, 10, ""), "all: ", "an empty line can stay");
+  assert.equal(after(5, 6, ""), "part: c();");
+  assert.equal(after(10, 6, ""), "part: b();");
+  assert.equal(after(7, 0, "x"), "other: b(x);\n\nc();");
+  assert.equal(findSpot(text, placeOf({ at: { text: "gone();", line: 2 }, where: "delete" }), js), undefined);
+  assert.equal(findSpot("a();\nb();", placeOf({ at: { text: "b();", line: 2 }, where: "delete", lines: 9 }), js)!.spot.to, 9);
+});
+
+test("delete: only the lines that the agent knows", () => {
+  const place = { at: { text: "b();", line: 2 }, where: "delete" as const, lines: 2 };
+  // The student kept the line in another version.
+  assert.equal(findSpot("a();\nawait b();\nc();\n", placeOf(place), js), undefined);
+});
+
+test("delete: the student deletes the last line, and the same line follows", () => {
+  const text = "x();\ny();\ny();\n";
+  const { spot } = findSpot(text, placeOf({ at: { text: "x();", line: 1 }, where: "delete", lines: 2 }), js)!;
+  const next = "x();\ny();\n";
+  const { state, from, to } = deletionAt(next, moveSpot(spot, { offset: 5, removed: 5, added: 0 }));
+  assert.deepEqual([state, next.slice(from, to)], ["part", "x();"]);
+});
+
+test("a saved position is read only when it is complete", () => {
+  const spot = { from: 1, to: 2, old: "", needsBreak: false, endsFile: false, emptyAfter: 0 };
+  assert.deepEqual(parseKept({ hash: "a", spot, base: "", hasTodo: false }), { hash: "a", spot, base: "", hasTodo: false });
+  for (const bad of [undefined, "x", { spot }, { hash: "a", spot }, { hash: "a", base: "", hasTodo: false }, { hash: "a", spot: { ...spot, to: "2" }, base: "", hasTodo: false }, { hash: "a", spot, whole: {}, base: "", hasTodo: false }]) assert.equal(parseKept(bad), undefined);
 });
 
 test("offsets are right in a file with CRLF", () => {

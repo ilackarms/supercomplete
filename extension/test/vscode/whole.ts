@@ -10,7 +10,7 @@ const code = path.join(base, "code");
 const open = ["start", folder, "--code", code, "--code-arg", `--remote-debugging-port=${process.env.SUPERCOMPLETE_PORT}`];
 const ok = (text: string): void => console.log(`ok - ${text}`);
 const entry = (): any => {
-  const name = fs.readdirSync(path.join(base, "h")).find((n) => n.endsWith(".json"));
+  const name = fs.readdirSync(path.join(base, "h")).find((n) => /^[0-9a-f]{10}\.json$/.test(n));
   return JSON.parse(fs.readFileSync(path.join(base, "h", name!), "utf8"));
 };
 const linkIs = (text: string) => async (): Promise<boolean> => (await (await webview("textarea")).evaluate("doc.querySelector('.link').textContent")).startsWith(text);
@@ -82,6 +82,29 @@ async function main(): Promise<void> {
   await sleep(3_000);
   assert.deepEqual(mainProcesses(), []);
   assert.match((await run(["look"]).done).problem, /No session is open/);
+
+  // The last active window has another profile, and a new window takes that profile. The extension is not in it.
+  const other = path.join(base, "sessions/other");
+  fs.cpSync(folder, other, { recursive: true });
+  for (const name of fs.readdirSync(other)) if (/\.code-workspace$|^state\.json$|^talk\.jsonl$|^drafts$/.test(name)) fs.rmSync(path.join(other, name), { recursive: true });
+  const program = path.join(base, "pair");
+  spawnSync(code, ["--profile", "At work", path.join(base, "empty")], { stdio: "ignore" });
+  await until("the window with the other profile", () => mainProcesses().length === 1, undefined, 30_000);
+  await sleep(8_000);
+  const begin = Date.now();
+  const wrong = await run(["start", other, "--code", code], "", program).done;
+  assert.equal(wrong.ok, false, JSON.stringify(wrong));
+  assert.match(wrong.problem, /in the profile "At work", and the extension "Supercomplete" is not installed in that profile/);
+  assert.ok(wrong.problem.endsWith(`: pair start ${other} --code-arg --profile --code-arg Default`), wrong.problem);
+  assert.ok(Date.now() - begin < 30_000, "the answer comes before the time is over");
+  ok("pair start names the profile of the window when the extension is not in it");
+  for (const pid of mainProcesses()) process.kill(Number(pid));
+  await until("no VS Code process", () => mainProcesses().length === 0, undefined, 20_000);
+  const right = await run(["start", other, "--code", code, "--code-arg", "--profile", "--code-arg", "Default"], "", program).done;
+  assert.equal(right.ok, true, JSON.stringify(right));
+  ok("the command in that message opens the session");
+  for (const pid of mainProcesses()) process.kill(Number(pid));
+  await until("no VS Code process", () => mainProcesses().length === 0, undefined, 20_000);
 }
 
 main().catch((error) => {
