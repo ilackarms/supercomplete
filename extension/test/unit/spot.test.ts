@@ -181,3 +181,21 @@ test("a spot moves with the text around it, and grows with the text in it", () =
   assert.deepEqual(smallEdit("abcdef", 1, 4, "bXde"), { offset: 2, removed: 1, added: 1 });
   assert.deepEqual(smallEdit("aa", 0, 2, "aaa"), { offset: 2, removed: 0, added: 1 });
 });
+
+test("the old lines count only as complete lines", () => {
+  const text = "a();\nreturn load(m)\nb();\n";
+  const { spot } = findSpot(text, placeOf({ at: { text: "return load(m)", line: 2 }, where: "replace", code: "return load(m) ?? none(m)" }), js)!;
+  assert.deepEqual(writtenAt(text, spot), { from: spot.to, hasOld: true });
+  for (const [typed, hasOld, more] of [[" ", true, 1], ["\n", true, 0], ["\r\n", true, 0], [" \n  x", true, 1], ["c", false, 0], [" ?? none(m)", false, 0]] as const) {
+    const next = moveSpot(spot, { offset: spot.to, removed: 0, added: typed.length });
+    const now = text.slice(0, spot.to) + typed + text.slice(spot.to);
+    assert.deepEqual(writtenAt(now, next), { from: hasOld ? spot.to + more : spot.from, hasOld }, JSON.stringify(typed));
+  }
+  assert.deepEqual(tabs("a()\n", { at: { text: "a()", line: 1 }, where: "replace", code: "a() + 1\n\nb()" }), ["a() + 1\n\n|\n", "a() + 1\n\nb()|\n"]);
+});
+
+test("code with other names is not the code of the place", () => {
+  const text = "let count = 0;\nreturn count;\n";
+  const { spot } = findSpot(text, placeOf({ at: { text: "return count;", line: 2 }, where: "before", code: "let total = 0;\nfor (const x of list) total += x;" }), js)!;
+  assert.deepEqual([spot.from, spot.to], [14, 14]);
+});

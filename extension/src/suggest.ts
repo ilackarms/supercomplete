@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { inTime } from "./draft";
 import type { Written } from "./core/adapt";
 import { findLine, type LineRange } from "./core/anchor";
+import { looksSecret } from "./core/changes";
 import { realPathOr } from "./core/paths";
 import type { Place } from "./core/plan";
 import { aroundOf, deletionAt, emptyLinesAfter, codeOf, findSpot, hashOf, hasCode, makeCode, moveSpot, smallEdit, spaceAround, todoLine, writtenAt, type Code, type Deletion, type FileStyle, type Kept, type Spot } from "./core/spot";
@@ -320,7 +321,8 @@ export class Suggester implements vscode.Disposable {
     // Before the first key, the text shows the place. A new file is empty for a moment when the student saves it.
     if (active.place.where !== "delete" && !text.slice(writtenAt(text, whole ?? spot).from, (whole ?? spot).to).trim()) return;
     active.kept = { hash: hashOf(text), spot, ...(whole && { whole }), base: made.base, hasTodo: made.hasTodo };
-    this.onKept(active.kept);
+    // It has the old lines, and the content of a file with secrets must not go into the session folder.
+    this.onKept(looksSecret(active.place.file) ? undefined : active.kept);
   }
 
   /** The student answered the question, or wants to see the code without an answer. */

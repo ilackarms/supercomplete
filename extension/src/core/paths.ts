@@ -67,9 +67,10 @@ function realLocation(target: string): string {
   }
 }
 
+/** The real path, also of a file that does not exist yet: it must stay the same when somebody saves the file. */
 export function realPathOr(input: string): string {
   try {
-    return fs.realpathSync(input);
+    return realLocation(path.resolve(input));
   } catch {
     return path.resolve(input);
   }

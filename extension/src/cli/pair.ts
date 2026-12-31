@@ -19,10 +19,11 @@ interface Options {
   code?: string;
   codeArgs: string[];
   timeoutMs?: number;
+  keepQuestion: boolean;
 }
 
 export function parseArgs(args: readonly string[]): Options {
-  const options: Options = { command: undefined, rest: [], help: false, codeArgs: [] };
+  const options: Options = { command: undefined, rest: [], help: false, codeArgs: [], keepQuestion: false };
   const queue = [...args];
   while (queue.length > 0) {
     const word = queue.shift()!;
@@ -32,7 +33,8 @@ export function parseArgs(args: readonly string[]): Options {
       if (text === undefined || text === "") throw new Usage(`${name} needs a value.`);
       return text;
     };
-    if (word === "--help" || word === "-h" || word === "help") options.help = true;
+    if (word === "--keep-question") options.keepQuestion = true;
+    else if (word === "--help" || word === "-h" || word === "help") options.help = true;
     else if (name === "--session") options.session = expandHome(value());
     else if (name === "--code") options.code = value();
     else if (name === "--code-arg") options.codeArgs.push(value());
@@ -85,9 +87,10 @@ async function run(options: Options): Promise<void> {
     return print(await start({ home, folder: path.resolve(expandHome(folder)), code: options.code, codeArgs: options.codeArgs, timeoutMs: options.timeoutMs ?? 60_000 }));
   }
   if (rest.length > 0) throw new Usage(`"pair ${command}" has no argument "${rest[0]}". See "pair ${command} --help".`);
+  if (options.keepQuestion && command !== "say") throw new Usage('Only "pair say" has the option --keep-question.');
   let input: Raw = {};
   if (command === "plan" || command === "go") input = { [command === "plan" ? "plan" : "places"]: parseJson(await readInput(command)) };
-  else if (command === "say") input = { text: await readInput(command) };
+  else if (command === "say") input = { text: await readInput(command), keepQuestion: options.keepQuestion };
   const entry = await findSession(home, process.cwd(), session);
   if (command === "wait") {
     const { output, printed } = await waitForEvents(entry, options.timeoutMs);

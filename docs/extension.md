@@ -61,7 +61,7 @@ The editor does not move while you write code. Then the panel shows "Go there". 
 - Write something else, and the grey text goes away. It comes back when you go back to that text. Copilot can continue from your version, see below.
 - Lines that will go away have a red background and a line through them. Tab puts the new lines in and removes the old ones. When the agent suggests only a deletion, there is no grey code: "Tab deletes these lines" shows at the end of the lines, and Tab does that while the cursor is in them.
 - When the agent changes its mind about a place where you accepted a block already, its new code does not come beside yours. The extension refuses it and tells the agent what you have. Then the agent sends only the rest, or it suggests a change of your lines, and you decide with Tab.
-- At a key decision, the panel asks first. The code shows after your answer, or after "Show me".
+- At a key decision, the panel asks first, and the keyboard is in the text box. Answer, or ask something back. The code shows when the agent replies, or at once with "Show me". Escape goes back to the editor.
 - When all code of a place is there, the panel says so. You decide when to go on.
 
 The grey text shows only at the current place. While your code fits, the extension asks VS Code for its own suggestion only, so another assistant does not get in between. When you write something else, and everywhere else, other assistants work as before.
@@ -125,7 +125,7 @@ An event stays on the disk until a `pair wait` has printed it. So nothing is los
 
 - Text from the agent shows as text. It cannot make HTML, images or command links.
 - A place must be in a repository of the session, also after links in the file system are resolved.
-- `pair` cannot run a command or write in a repository. `pair look` does not print the content of files that can hold secrets, such as `.env`.
+- `pair` cannot run a command or write in a repository. The agent does not get the content of files that can hold secrets, such as `.env`, from `pair look` or from an event.
 - In a workspace that you do not trust, the extension only asks for trust. The session does not open, and the agent sees nothing. There is no telemetry.
 
 ## Work on the extension

@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { App } from "../../src/extension";
 import { base, folder, pair, pending, places, plan, run as start, sleep, until as wait, type Run } from "./pair";
-import { ghost, key, keyboardInEditor, press, type, webview } from "./window";
+import { ghost, key, keyboardInBox, keyboardInEditor, press, type, webview } from "./window";
 import * as write from "./write";
 
 const file = (name: string): string => path.join(folder, name);
@@ -80,10 +80,11 @@ const first: [string, () => Promise<void>][] = [
       assert.deepEqual((await events(waiting)).map((e) => e.type), ["started"]);
       await until("the place", () => activeFile() === "gateway/src/gateway.mjs" && app.session!.mark);
       assert.deepEqual(app.session!.mark!.range, { from: 24, to: 24 });
-      await until("the keyboard in the editor", keyboardInEditor);
+      const page = await panelPage();
+      // The place has a question, and the student answers it first.
+      await until("the keyboard in the text box", keyboardInBox);
       // "before" gives the empty line above the place.
       await until("the cursor", () => active().selection.active.line === 23);
-      const page = await panelPage();
       await until("the card", async () => (await page.evaluate("doc.querySelector('.place').textContent")).includes("What must the client know when we refuse?"));
       assert.equal(vscode.workspace.getConfiguration("editor").get("smoothScrolling"), true);
     },

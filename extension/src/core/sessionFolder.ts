@@ -111,8 +111,11 @@ export interface State {
   current?: Place;
   /** Where the student is at the current place, for a reload. */
   kept?: Kept;
-  /** The student answered the question of the current place, or wanted to see the code without that. */
-  answered?: "message" | "shown";
+  /**
+   * The question of the current place. "waits": the student wrote something, and the agent did not reply yet. The code shows
+   * with "message", after the reply, and with "shown", when the student wanted to see it without an answer.
+   */
+  answered?: "waits" | "message" | "shown";
   /** The agent knows that the code of the current place is complete. */
   finished: boolean;
   /** The places after the current one. */
@@ -141,7 +144,7 @@ export function readState(folder: string, repos: readonly string[]): State {
     plan: plan && good(parsePlan(plan, repos)),
     current: raw.current ? good(parsePlaces(raw.current, repos))?.[0] : undefined,
     ...(parseKept(raw.kept) && { kept: parseKept(raw.kept) }),
-    answered: raw.answered === "message" || raw.answered === "shown" ? raw.answered : undefined,
+    answered: raw.answered === "waits" || raw.answered === "message" || raw.answered === "shown" ? raw.answered : undefined,
     finished: raw.finished === true,
     next: places,
     wantsNext: raw.wantsNext === true,

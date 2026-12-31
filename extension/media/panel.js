@@ -122,7 +122,11 @@
     const node = button("went", "", () => post({ type: "place", index }));
     node.append(el("span", "", item.title));
     node.title = item.label;
-    return node;
+    if (item.ask.length === 0) return node;
+    // The answer below it makes no sense without the question.
+    const both = document.createDocumentFragment();
+    both.append(node, el("div", "asked", ...blocks(item.ask)));
+    return both;
   }
 
   /** Before the start, the plan is the main thing. After that, the talk needs the room. */
@@ -164,6 +168,7 @@
     const isWaiting = state.waits && !state.ended;
     place.hidden = state.ended || !state.started || (!state.place && !isWaiting);
     place.className = isWaiting ? "place old" : "place";
+    talk.classList.toggle("alone", isWaiting || place.hidden);
     place.replaceChildren();
     const which = state.place ? "next" : "first";
     if (isWaiting && state.link === "away") place.append(el("p", "none", `Claude did not send the ${which} place yet.`));
@@ -174,8 +179,9 @@
       place.append(title, el("p", "file", state.place.label), ...blocks(state.place.why));
       if (state.place.ask.length > 0) {
         const show = state.place.isHidden ? button("show", "Show me", () => post({ type: "show" })) : undefined;
-        if (show) show.title = "Show the code that Claude prepared, without an answer";
-        place.append(el("div", "ask", ...blocks(state.place.ask), show));
+        if (show) show.title = "Show the code that Claude prepared now";
+        const waits = state.place.isHidden && state.place.isAnswered ? el("p", "none", "The code shows when Claude replies.") : undefined;
+        place.append(el("div", "ask", ...blocks(state.place.ask), waits, show));
       }
       if (state.place.isFinished) place.append(el("p", "ready", state.place.isNextReady ? "This is complete. The next place is ready." : "This is complete."));
       if (state.place.isAdapted && !state.place.isFinished && !state.place.isHidden) {
@@ -195,7 +201,8 @@
     next.title = "Go to the next place";
     buttons.hidden = state.ended;
     input.disabled = state.ended;
-    input.placeholder = state.ended ? "" : "Write to Claude";
+    const isAsked = state.place?.isHidden && !state.place.isAnswered && !isWaiting;
+    input.placeholder = state.ended ? "" : isAsked ? "Answer, or ask something" : "Write to Claude";
     const [title, more] = state.ended ? ["The session has ended", "Claude does the rest in the chat."] : LINK[state.link];
     link.className = `link ${state.ended ? "ended" : state.link}`;
     link.replaceChildren(el("span", "dot"), el("span", "", el("span", "name", title), more ? el("span", "more", more) : undefined));

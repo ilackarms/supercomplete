@@ -47,8 +47,12 @@ p { margin: 0; }
 .student { align-self: flex-end; max-width: 88%; padding: 6px 11px; border-radius: 10px 10px 2px 10px; white-space: pre-wrap; background: var(--vscode-list-inactiveSelectionBackground); }
 .note { color: var(--quiet); }
 .went { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--quiet); }
-/* The card below shows the newest place already. */
-.went:last-child { display: none; }
+/* The card below shows the newest place and its question already. */
+.went:last-child, .went:has(+ .asked:last-child) { display: none; }
+.talk:not(.alone) .asked:not(:has(~ .went)) { display: none; }
+.asked { margin: -5px 0 13px; max-width: 100%; box-sizing: border-box; color: var(--quiet); overflow-wrap: anywhere; }
+.asked p, .asked ul, .asked ol, .asked pre { margin: 0 0 8px; }
+.asked > :last-child { margin-bottom: 0; }
 .went::before, .went::after { content: ""; flex: 1; min-width: 10px; height: 1px; background: var(--line); }
 code { font: .93em var(--vscode-editor-font-family); background: var(--soft); padding: 1px 4px; border-radius: 3px; }
 pre { max-width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 4px; white-space: pre-wrap; background: var(--soft); }

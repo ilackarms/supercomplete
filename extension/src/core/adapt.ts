@@ -1,4 +1,5 @@
 /** Finds the places whose code does not fit any more, because of what the student wrote before them. */
+import { looksSecret } from "./changes";
 import type { PairEvent } from "./link";
 import type { Place } from "./plan";
 import { WORD } from "./tokens";
@@ -13,6 +14,9 @@ export interface Written {
   /** Names that the student changed, for example { "limiter": "gate" }. */
   names?: Record<string, string>;
 }
+
+/** What the agent gets. Code and names can hold a secret. */
+export const forAgent = (written: Written, file: string): Written => (looksSecret(file) ? { written: written.written } : written);
 
 /** The ids of the places that wait and that the code of the student can change. */
 export function placesToAdapt(next: readonly Place[], { written, names = {} }: Written): string[] {

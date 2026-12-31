@@ -62,6 +62,15 @@ export async function whereIsKeyboard(): Promise<string> {
   return (await workbench()).evaluate("document.activeElement?.tagName + '.' + document.activeElement?.className + ' ' + document.hasFocus()");
 }
 
+/**
+ * True when the keyboard is in the text box of the panel. In a window that is not in front, the page can lose its focus
+ * after that. It gives the keyboard to the text box when the window comes to the front.
+ */
+export async function keyboardInBox(): Promise<boolean> {
+  if (!/^IFRAME/.test(await whereIsKeyboard())) return false;
+  return (await webview("textarea")).evaluate("doc.activeElement?.tagName === 'TEXTAREA' || (doc.activeElement === doc.body && !doc.hasFocus())");
+}
+
 export async function type(text: string): Promise<void> {
   await (await workbench()).send("Input.insertText", { text });
 }

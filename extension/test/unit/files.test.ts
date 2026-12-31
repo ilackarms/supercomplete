@@ -33,3 +33,9 @@ test("the screen has line numbers, and a file with secrets shows no content", ()
   assert.doesNotMatch(JSON.stringify(secret), /one|two/);
   assert.equal(describeScreen({ ...screen, file: undefined }, [], []).file, null);
 });
+
+test("a problem in a file with secrets comes without its message", () => {
+  const problems = [{ line: 2, severity: "error", message: "Unknown word my-real-secret" }];
+  assert.deepEqual(describeScreen({ ...screen, file: "gateway/.env", problems }, [], []).problems, [{ line: 2, severity: "error" }]);
+  assert.deepEqual(describeScreen({ ...screen, problems }, [], []).problems, problems);
+});

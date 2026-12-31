@@ -117,6 +117,12 @@ export class Editor implements vscode.Disposable {
     return this.open(realPathOr(file.full))?.languageId;
   }
 
+  /** The student looks at this file, or did before the panel got the keyboard. */
+  isInFront(file: RepoFile): boolean {
+    const editor = vscode.window.activeTextEditor;
+    return editor !== undefined && this.keyOf(editor.document) === realPathOr(file.full);
+  }
+
   private open(key: string): vscode.TextDocument | undefined {
     return vscode.workspace.textDocuments.find((d) => !d.isClosed && (d.uri.scheme === "file" || d.uri.scheme === "untitled") && this.keyOf(d) === key);
   }

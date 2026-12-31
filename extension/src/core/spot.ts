@@ -10,7 +10,7 @@ export interface Spot {
   /** The part of the file that belongs to the place. Offsets in the text of the file. */
   from: number;
   to: number;
-  /** The lines that the code replaces. They count only while the part starts with them. */
+  /** The lines that the code replaces. They count only while the part starts with them, as complete lines. */
   old: string;
   /** The code starts on a new line after `from`. */
   needsBreak: boolean;
@@ -148,8 +148,9 @@ function isWritten(lines: readonly string[], { target, short }: Code, isAll = fa
   const text = lines.join("\n");
   return [target, short].some((t) => {
     if (!t) return false;
-    const { ok, token, left, end } = fit(t, text);
-    return ok && (!isAll || end >= text.trimEnd().length) && !left && token > 0 && (token === t.tokens.length || t.tokens[token]!.first);
+    const { ok, token, left, end, names } = fit(t, text);
+    // With other names, it can be similar code of the student that was there before.
+    return ok && names.size === 0 && (!isAll || end >= text.trimEnd().length) && !left && token > 0 && (token === t.tokens.length || t.tokens[token]!.first);
   });
 }
 
@@ -217,10 +218,14 @@ export function moveSpot(spot: Spot, { offset, removed, added }: TextEdit): Spot
   return { ...spot, from: Math.min(spot.from, offset), to: Math.max(spot.to, end) + added - removed };
 }
 
-/** What the student wrote at the spot. The old lines do not count while they are there without a change. */
+/**
+ * What the student wrote at the spot. The old lines do not count while they are there without a change. More text on the
+ * last one is a change: the new code can start with the old text, and the student can type at its end.
+ */
 export function writtenAt(text: string, spot: Spot): { from: number; hasOld: boolean } {
-  const hasOld = spot.old !== "" && spot.to - spot.from >= spot.old.length && text.startsWith(spot.old, spot.from);
-  return { from: hasOld ? spot.from + spot.old.length : spot.from, hasOld };
+  const end = spot.from + spot.old.length;
+  const spaces = spot.old !== "" && end <= spot.to && text.startsWith(spot.old, spot.from) ? /^[^\S\r\n]*(?=\r?\n|$)/.exec(text.slice(end, spot.to)) : null;
+  return spaces ? { from: end + spaces[0].length, hasOld: true } : { from: spot.from, hasOld: false };
 }
 
 export function aroundOf(text: string, spot: Spot, hasOld: boolean): Around {

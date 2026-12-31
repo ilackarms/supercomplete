@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { changesIn, placesToAdapt, type Written } from "./core/adapt";
+import { changesIn, forAgent, placesToAdapt, type Written } from "./core/adapt";
 import { findLine } from "./core/anchor";
+import { looksSecret } from "./core/changes";
 import { draftName, draftText } from "./core/draft";
 import { describeScreen, fileIn, type RepoFile } from "./core/files";
 import { changedFiles } from "./core/git";
@@ -137,15 +138,15 @@ export class PairSession implements vscode.Disposable {
 
   /** Shows the state in the panel, on the page and in the draft. */
   private refresh(): void {
-    const { plan, current, started, ended, wantsNext, finished, next } = this.state;
+    const { plan, current, started, ended, wantsNext, answered, finished, next } = this.state;
     this.writeDraft();
     this.page.update(this.info.title, plan);
     const place = placeView(current);
     this.canShowDraft = this.suggester.canShow;
-    this.panel.update({ plan: planView(plan), place: place && { ...place, isHidden: this.isHidden, isFinished: finished, isAdapted: this.isAdapted, canShowDraft: this.canShowDraft, isNextReady: next.length > 0 }, started, ended, waits: started && wantsNext, link: this.link.status });
+    this.panel.update({ plan: planView(plan), place: place && { ...place, isHidden: this.isHidden, isAnswered: answered === "waits", isFinished: finished, isAdapted: this.isAdapted, canShowDraft: this.canShowDraft, isNextReady: next.length > 0 }, started, ended, waits: started && wantsNext, link: this.link.status });
   }
 
-  /** Copilot reads the draft. The answer to a question is not in it before the student answers. */
+  /** Copilot reads the draft. The answer to a question is not in it while the code waits. */
   private writeDraft(): void {
     const { plan, current, next, ended } = this.state;
     const place = current ?? next[0];
@@ -220,20 +221,41 @@ export class PairSession implements vscode.Disposable {
     this.record({ type: "student", text: message });
     const answers = this.isHidden ? { answers: this.state.current!.id } : {};
     this.emit("message", { text: message, ...answers, ...this.where() });
-    this.answered("message");
+    if (!this.isHidden) return;
+    // The student left the place already, so nothing waits for a reply.
+    if (this.state.wantsNext) return this.answered("message");
+    // It can be a question back, so the code waits for the reply.
+    this.state.answered = "waits";
+    this.save();
+    this.refresh();
   }
 
-  /** The place has a question and code, and the student did not answer yet. */
+  /** The place has a question and code, and the two did not talk about it yet. */
   private get isHidden(): boolean {
     const { current, answered } = this.state;
-    return current !== undefined && current.ask !== "" && hasCode(current) && !answered;
+    return current !== undefined && current.ask !== "" && hasCode(current) && (!answered || answered === "waits");
+  }
+
+  /** The agent knows what the student wrote about the question. If not, its message or its code crossed with that. */
+  private get hasReadAnswer(): boolean {
+    const { current, answered, events } = this.state;
+    return this.isHidden && answered === "waits" && !events.some((e) => e.type === "message" && e.answers === current!.id);
+  }
+
+  /** The agent replied to the answer, so the code shows. The keyboard goes to it, but only when its file is still in front. */
+  private replied(): void {
+    const current = this.state.current!;
+    this.answered("message");
+    const file = this.fileOf(current);
+    if (file && this.editor.isInFront(file)) this.move(current, false);
+    else this.panel.update({ offered: true });
   }
 
   /** The student wants to see the code without an answer. */
   private reveal(): void {
     const { current } = this.state;
     if (!current || !this.isHidden) return;
-    this.answered("shown");
+    this.answered(this.state.answered === "waits" ? "message" : "shown");
     this.goTo(current);
   }
 
@@ -293,10 +315,21 @@ export class PairSession implements vscode.Disposable {
     this.refresh();
   }
 
+  /** An event says "complete" already, so it needs only what differs from the suggestion. */
+  private eventOf(all: Written): object {
+    const { written, ...rest } = this.forAgent(all);
+    return { ...((written === "part" || written === "other") && { written }), ...rest };
+  }
+
+  /** What the student wrote at the current place, without the content of a file that can hold secrets. */
+  private forAgent(written: Written): Written {
+    return forAgent(written, this.state.current?.file ?? "");
+  }
+
   private emitFinished(complete: boolean, written: Written): void {
     const { current, answered } = this.state;
-    const question = current?.ask && hasCode(current) ? { question: answered === "message" ? "answered" : answered === "shown" ? "the user wanted to see the code without an answer" : "not answered" } : {};
-    this.emit("finished", { ...this.currentId, complete, ...eventOf(written), ...question });
+    const question = current?.ask && hasCode(current) ? { question: answered === "message" || answered === "waits" ? "answered" : answered === "shown" ? "the user wanted to see the code without an answer" : "not answered" } : {};
+    this.emit("finished", { ...this.currentId, complete, ...this.eventOf(written), ...question });
   }
 
   start(): void {
@@ -321,7 +354,8 @@ export class PairSession implements vscode.Disposable {
     // A student can also change the code after it was complete.
     if (state.current && (!state.finished || written.written === "other")) this.emitFinished(false, written);
     state.wantsNext = true;
-    this.advance();
+    // Without a next place, the student can go back to this one. They answered, so its code is there.
+    if (!this.advance() && state.answered === "waits") this.answered("message");
     this.emit("next", ids);
   }
 
@@ -329,7 +363,7 @@ export class PairSession implements vscode.Disposable {
     const { current, started, ended } = this.state;
     if (!started || ended) return;
     this.record({ type: "student", text: "Suggest something here." });
-    this.emit("suggest", { ...(current && { place: current.id, ...eventOf(this.suggester.written()) }), ...this.where() });
+    this.emit("suggest", { ...(current && { place: current.id, ...this.eventOf(this.suggester.written()) }), ...this.where() });
   }
 
   private askAbout(id: string): void {
@@ -389,8 +423,12 @@ export class PairSession implements vscode.Disposable {
     if (!repo) return;
     this.moving = this.moving.then(async () => {
       try {
-        const moved = await this.editor.goTo(place, repo, asked, asked || !this.isComposing);
-        if (place.id === this.state.current?.id) {
+        const isCurrent = (): boolean => place.id === this.state.current?.id;
+        // The student answers before the code shows. In the editor, the answer would go into the file.
+        const isQuestion = !asked && isCurrent() && this.isHidden && !this.editor.isBusy;
+        const moved = await this.editor.goTo(place, repo, asked, asked || !(this.isComposing || isQuestion));
+        if (isCurrent()) {
+          if (moved && isQuestion && this.isHidden) await this.panel.focus();
           this.panel.update({ offered: !moved });
           if (this.state.adapted.includes(place.id)) this.checkAgain();
           else this.suggester.arrive();
@@ -408,7 +446,7 @@ export class PairSession implements vscode.Disposable {
     if (this.state.ended) throw new Error('The session has ended. "pair start" opens it again.');
     if (command === "plan") return this.setPlan(input.plan);
     if (command === "go") return this.setPlaces(input.places);
-    if (command === "say") return this.answer(asText(input.text));
+    if (command === "say") return this.answer(asText(input.text), input.keepQuestion === true);
     if (command === "look") return this.look();
     if (command === "end") return this.end();
     throw new Error(`The extension does not know the command "${command}". Update the extension.`);
@@ -468,13 +506,18 @@ export class PairSession implements vscode.Disposable {
     }
     if (same && !theirs) {
       const old = state.current!;
-      if (same.ask !== old.ask) state.answered = undefined;
-      if (same.code !== old.code || same.todo !== old.todo || same.where !== old.where || (same.where === "delete" && (same.lines !== old.lines || same.at!.text !== old.at?.text))) state.finished = false;
+      const wasRead = this.hasReadAnswer;
+      const isNew = same.code !== old.code || same.todo !== old.todo || same.where !== old.where || (same.where === "delete" && (same.lines !== old.lines || same.at!.text !== old.at?.text));
+      // An answer that waits for its reply counts also when the agent writes the question in another way.
+      if (same.ask !== old.ask && state.answered !== "waits") state.answered = undefined;
+      if (isNew) state.finished = false;
       if (same.code !== old.code || same.todo !== old.todo || same.where !== old.where || same.lines !== old.lines || same.at?.text !== old.at?.text || same.at?.line !== old.at?.line) state.kept = undefined;
       state.current = same;
       if (state.started) {
         this.prepare();
         this.editor.markAgain(same, this.repoOf(same)!);
+        // New code after the answer is a reply too, and so is a place without the question.
+        if (wasRead && (same.ask === "" || (same.ask === old.ask && isNew))) this.replied();
       }
     }
     // A change of the current place alone keeps the places that wait.
@@ -489,11 +532,12 @@ export class PairSession implements vscode.Disposable {
     }
     const moved = this.advance();
     const refused = moved ? undefined : theirs;
-    if (refused) notes.unshift(refusal(same!, refused));
+    const isSecret = same !== undefined && looksSecret(same.file);
+    if (refused) notes.unshift(isSecret ? secretRefusal(same, refused) : refusal(same!, refused));
     return {
       place: state.current?.id ?? null,
       ...(state.current && { suggestion: refused ? "refused: the user has code there already. See notes." : this.suggestionState() }),
-      ...(refused && { theirs: refused }),
+      ...(refused && { theirs: isSecret ? { line: refused.at.line, lines: refused.lines } : refused }),
       next: state.next.map((p) => p.id),
       ...this.adaptedNext,
       ...(moved && { moved: true }),
@@ -530,7 +574,7 @@ export class PairSession implements vscode.Disposable {
   private suggestionState(): string {
     const { current, finished } = this.state;
     if (!current || !hasCode(current)) return "none: this place has no code";
-    if (this.isHidden) return "waits: it shows when the user answers the question or clicks Show me";
+    if (this.isHidden) return "waits: it shows after your reply to what the user says about the question, or when they click Show me";
     if (finished) return current.where === "delete" ? "complete: the lines are gone" : "complete: all code is there";
     const { isLost } = this.suggester;
     if (isLost && this.suggester.isUncertain) return "none: the file changed while the window was closed, so the place is not certain. Look at the file, and send only what is missing there, with an \"at\" that is right now";
@@ -552,11 +596,20 @@ export class PairSession implements vscode.Disposable {
     return line === place.at.line - 1 ? [] : [`${place.id}: the text of "at" is in line ${line + 1}.`];
   }
 
-  private answer(text: string): object {
+  /** With `keepQuestion`, the talk about the question goes on, and the code of the place still waits. */
+  private answer(text: string, keepQuestion: boolean): object {
     const message = text.trim();
     if (!message) throw new Error("The message is empty.");
     if (message.length > MAX_SAY) throw new Error(`The message has ${message.length} characters. The limit is ${MAX_SAY}.`);
     this.record({ type: "agent", text: message });
+    if (this.hasReadAnswer) {
+      if (!keepQuestion) this.replied();
+      else {
+        this.state.answered = undefined;
+        this.save();
+        this.refresh();
+      }
+    }
     return this.panel.isVisible ? {} : { note: "The panel is hidden. The message waits there." };
   }
 
@@ -566,7 +619,7 @@ export class PairSession implements vscode.Disposable {
     this.editor.markKnown();
     const { current } = this.state;
     if (!current) return text;
-    return { place: current.id, suggestion: this.suggestionState(), ...(hasCode(current) && this.suggester.written()), ...this.adaptedNext, ...text };
+    return { place: current.id, suggestion: this.suggestionState(), ...(hasCode(current) && this.forAgent(this.suggester.written())), ...this.adaptedNext, ...text };
   }
 
   private end(): object {
@@ -604,9 +657,8 @@ function refusal(place: Place, { at, lines }: Theirs): string {
   return `${place.id}: the place did not change, and the new code does not show. The user already has code there ("theirs"), and the new code does not start with it. Both would be in the file. Send the place again in one of two ways. To go on after their code: only the rest, with "continues": true and without a "todo" that is there. To change their code: all code, with "where": "replace", "at": ${JSON.stringify(at)}, "lines": ${lines}.`;
 }
 
-/** An event says "complete" already, so it needs only what differs from the suggestion. */
-function eventOf({ written, code, expected, names }: Written): object {
-  return { ...(code !== undefined && { written, code }), ...(expected && { expected }), ...(names && { names }) };
+function secretRefusal(place: Place, { at, lines }: Theirs): string {
+  return `${place.id}: the place did not change, and the new code does not show. The user already has code there, in ${lines} lines from line ${at.line}. The content is not here, because this file can hold secrets. To go on after their code, send only the rest, with "continues": true and without a "todo" that is there.`;
 }
 
 function unwrap<T>(checked: Checked<T>, what: string): T {

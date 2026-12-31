@@ -10,7 +10,7 @@ export type Item =
   | { type: "student"; text: string }
   | { type: "agent"; blocks: Block[] }
   /** The two went to a place here. A click goes there again. */
-  | { type: "place"; title: string; label: string }
+  | { type: "place"; title: string; label: string; ask: Block[] }
   | { type: "note"; text: string };
 
 interface PlaceView {
@@ -18,8 +18,10 @@ interface PlaceView {
   why: Block[];
   ask: Block[];
   label: string;
-  /** The code waits until the student answers the question. */
+  /** The code waits until the two talked about the question. */
   isHidden: boolean;
+  /** The student wrote something about the question, and the agent did not reply yet. */
+  isAnswered: boolean;
   isFinished: boolean;
   /** Copilot adapts the code to what the student wrote before. */
   isAdapted: boolean;
@@ -117,7 +119,7 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
 }
 
 export function itemOf(entry: TalkEntry): Item {
-  if (entry.type === "place") return { type: "place", title: entry.place.title, label: labelOf(entry.place) };
+  if (entry.type === "place") return { type: "place", title: entry.place.title, label: labelOf(entry.place), ask: parseBlocks(entry.place.ask) };
   if (entry.type === "agent") return { type: "agent", blocks: parseBlocks(entry.text) };
   return { type: "student", text: entry.text };
 }

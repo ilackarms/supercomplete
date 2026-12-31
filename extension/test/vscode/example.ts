@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { base, folder, pair, pending, plan, run, sleep, until } from "./pair";
-import { ghost, key, keys, webview, workbench } from "./window";
+import { ghost, key, keyboardInBox, keyboardInEditor, keys, webview, workbench } from "./window";
 
 const shots = process.env.SUPERCOMPLETE_SHOTS;
 const theme = process.env.SUPERCOMPLETE_THEME ?? "";
@@ -179,18 +179,19 @@ async function main(): Promise<void> {
     if (ask) {
       const page = await webview("textarea");
       await until("the question", () => page.evaluate("doc.querySelector('.ask .show') !== null"));
+      await until("the keyboard in the text box", keyboardInBox);
+      await page.evaluate("doc.querySelector('textarea').focus()");
       await sleep(400);
       assert.equal(await ghost(), "");
       await shot("4-decision-before");
-      await page.evaluate("doc.querySelector('textarea').focus()");
       await page.send("Input.insertText", { text: "Yes, only the time. It must not name a shorter time than the real one." });
       await page.evaluate("doc.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
-      await until("the grey text after the answer", isGrey("allowed"));
+      await until("the agent with the answer", () => events.some((e) => e.type === "message" && e.answers === id));
+      assert.equal(await ghost(), "");
       await pair(["say"], "Then the answer has `retry-after` in whole seconds, rounded up.");
+      await until("the grey text after the reply", isGrey("allowed"));
+      await until("the keyboard in the editor", keyboardInEditor);
       await shot("5-decision-after");
-      // The student clicks in the code, or comes back with a key.
-      await (await workbench()).evaluate("document.querySelector('.editor-instance .native-edit-context, .editor-instance textarea').focus()");
-      await until("the grey text in the editor", isGrey("allowed"));
     } else {
       await until(`the grey text at ${id}`, async () => (await ghost()) !== "", undefined, 15_000);
       const { arrived, grey } = await time();

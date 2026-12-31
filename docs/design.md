@@ -92,7 +92,7 @@ The extension refuses more parts or details. The plan is a picture in the panel,
 
 - The editor glides to the place, marks it and puts the cursor there. It does not move while the user types.
 - `todo`: the extension offers the comment as a suggestion like all other code. The user accepts it with Tab. The extension never writes in a file of a repository by itself, with one exception: before the first key on an empty line at a place, it adds the indentation, as an editor does after Enter.
-- `ask`: a key decision. The panel shows the question first. The suggestion appears after the user answers or clicks "Show me".
+- `ask`: a key decision. The panel shows the question first, and the keyboard goes to the text box. The suggestion appears after the agent replied to what the user wrote, or when the user clicks "Show me". The message can be a question back, so it does not show the code by itself. With `pair say --keep-question`, the talk goes on and the code still waits. A message of the agent that crossed with the one of the user is not a reply. The keyboard goes to the code with the reply, but not while the user writes or looks at another file.
 - When a place is complete and the next one is ready, "Next" moves at once, without waiting for the agent.
 
 ## Suggestions

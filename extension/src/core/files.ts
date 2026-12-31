@@ -72,7 +72,8 @@ export function describeScreen(screen: Screen, changes: readonly ChangedFile[], 
           ...(isSecret && { note: "The content is not here, because this file can hold secrets." }),
           ...(selection && { selection: { from: selection.from, to: selection.to, ...(!isSecret && { text: selection.text.slice(0, MAX_SELECTION) }) } }),
           ...(!isSecret && { visible: screen.visible.map(({ from, lines }) => numbered(lines, from)).join("\n...\n") }),
-          problems: problems.slice(0, 10).map((p) => ({ ...p, message: oneLine(p.message).slice(0, 200) })),
+          // A message can repeat a part of the line.
+          problems: problems.slice(0, 10).map(({ message, ...p }) => (isSecret ? p : { ...p, message: oneLine(message).slice(0, 200) })),
           ...(problems.length > 10 && { moreProblems: problems.length - 10 }),
         }
       : { file: null, note: "The student has no file of the session in front." }),

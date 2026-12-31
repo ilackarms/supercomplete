@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { contains, repoRoot, resolveInside } from "../../src/core/paths";
+import { contains, realPathOr, repoRoot, resolveInside } from "../../src/core/paths";
 import { tempFolder, write } from "./helpers";
 
 test("the path of a repository can be absolute, in the home folder, or beside the plan", () => {
@@ -11,6 +11,19 @@ test("the path of a repository can be absolute, in the home folder, or beside th
   assert.equal(repoRoot("/plans/a", "~/code/x"), path.join(os.homedir(), "code/x"));
   assert.equal(repoRoot("/plans/a", "../x"), "/plans/x");
   assert.equal(repoRoot("/plans/a", "~other/x"), "/plans/a/~other/x");
+});
+
+test("the real path of a new file is the same before and after the first save", () => {
+  const base = fs.realpathSync(tempFolder());
+  write(path.join(base, "real/src/a.js"), "");
+  fs.symlinkSync("real", path.join(base, "link"));
+  fs.symlinkSync("nowhere", path.join(base, "broken"));
+  for (const name of ["src/new.js", "new/deep/b.js"]) {
+    assert.equal(realPathOr(path.join(base, "link", name)), path.join(base, "real", name));
+    write(path.join(base, "real", name), "");
+    assert.equal(realPathOr(path.join(base, "link", name)), path.join(base, "real", name));
+  }
+  assert.equal(realPathOr(path.join(base, "broken/a.js")), path.join(base, "broken/a.js"));
 });
 
 test("a file must stay in its repository", () => {

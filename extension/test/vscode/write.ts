@@ -7,7 +7,7 @@ import { ask } from "../../src/core/client";
 import { socketPath } from "../../src/core/home";
 import type { App } from "../../src/extension";
 import { base, folder, pair, pending, plan, sleep, until as wait } from "./pair";
-import { ghost, key, keyboardInEditor, keys, record, webview } from "./window";
+import { ghost, key, keyboardInBox, keyboardInEditor, keys, press, record, webview } from "./window";
 
 let app: App;
 let count = 0;
@@ -39,7 +39,9 @@ async function go(place: Record<string, unknown>, { file = `src/w${count + 1}.mj
   const { started, waits } = app.panel.state;
   const answer = await pair(["go"], { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file, ...place });
   if (!waits) app.panel.onMessage({ type: started ? "next" : "start" });
-  await until("the place", async () => editor()?.document.uri.fsPath === full && (await keyboardInEditor()) && app.session!.mark?.key.endsWith(file));
+  // At a question, the student writes an answer first.
+  const isRight = async (): Promise<boolean> => (place.ask ? keyboardInBox() : keyboardInEditor());
+  await until("the place", async () => editor()?.document.uri.fsPath === full && (await isRight()) && app.session!.mark?.key.endsWith(file));
   // VS Code sets the cursor in its own time.
   await sleep(200);
   return answer;
@@ -52,6 +54,8 @@ const drain = async (): Promise<any[]> => {
   lastEvent = events[events.length - 1]?.number ?? lastEvent;
   return events;
 };
+/** The agent reads the events, as after a `pair wait` in the background. */
+const read = (): Promise<any> => pair(["wait", "--timeout", "1"]);
 const click = async (label: string): Promise<void> => {
   const page = await webview("textarea");
   await until(`the button ${label}`, () => page.evaluate(`(() => { const b = [...doc.querySelectorAll("button")].find((b) => b.textContent === ${JSON.stringify(label)} && b.offsetParent && !b.disabled); b?.click(); return !!b; })()`));
@@ -645,6 +649,8 @@ export const tests: [string, () => Promise<void>][] = [
       await go({ at: { text: "send(m);", line: 4 }, where: "delete", ask: "Do we still need it?" }, { text: FILE });
       await until("the question", async () => (await card()).includes("Do we still need it?"));
       assert.equal(app.session!.mark!.old, undefined);
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+      await until("the keyboard in the editor", keyboardInEditor);
       await sleep(300);
       await key("Tab");
       await until("a tab", () => /send\(m\);\s*\n/.test(text()) && text() !== FILE);
@@ -672,20 +678,205 @@ export const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
-    "a key decision: the grey text waits for an answer",
+    "a key decision: the student answers in the text box, and the grey text waits for the reply",
     async () => {
       const answer = await go({ ...before, ask: "Who wins?", code: "a();" }, { text: FILE });
       assert.equal(answer.place, `w${count - 1}`);
       await until("the question", async () => (await card()).includes("Who wins?"));
-      await sleep(500);
+      const page = await webview("textarea");
+      const hint = (): Promise<string> => page.evaluate("doc.querySelector('textarea').placeholder");
+      assert.equal(await hint(), "Answer, or ask something");
       assert.equal(await ghost(), "");
       assert.match((await pair(["look"])).suggestion, /^waits/);
       await drain();
-      app.panel.onMessage({ type: "say", text: "The gateway." });
+      await page.send("Input.insertText", { text: "The gateway." });
+      await press(page, "Enter");
       const [event] = await drain();
       assert.deepEqual([event.type, event.text, event.answers], ["message", "The gateway.", `w${count}`]);
+      assert.equal(text(), FILE);
+      await until("the note", async () => (await card()).includes("The code shows when Claude replies."));
+      assert.equal(await hint(), "Write to Claude");
+      // This crosses with the answer, so it is not a reply to it.
+      await pair(["say"], "Look at the empty line first.");
+      await sleep(300);
+      assert.equal(await ghost(), "");
+      await read();
+      await pair(["say"], "Good.");
       await shows("\n  a();");
+      await until("the keyboard in the editor", keyboardInEditor);
       assert.equal((await card()).includes("Show me"), false);
+      // The question goes into the conversation when the student goes on. The card shows it before that.
+      const asked = (): Promise<string> => page.evaluate("[...doc.querySelectorAll('.asked')].filter((n) => n.offsetParent).pop()?.textContent ?? ''");
+      assert.notEqual(await asked(), "Who wins?");
+      app.panel.onMessage({ type: "next" });
+      await until("the question in the conversation", async () => (await asked()) === "Who wins?");
+      const finished = (await drain()).filter((e) => e.type === "finished").pop();
+      assert.equal(finished.question, "answered");
+    },
+  ],
+  [
+    "a key decision: a question back keeps the code away, and new code after an answer shows at once",
+    async () => {
+      await go({ ...before, ask: "Which code wins?", code: "a();" }, { text: FILE });
+      app.panel.onMessage({ type: "say", text: "Which codes are there?" });
+      await read();
+      await pair(["say", "--keep-question"], "There are two: a and b.");
+      await until("the open question", () => app.panel.state.place?.isHidden && !app.panel.state.place.isAnswered);
+      await sleep(300);
+      assert.equal(await ghost(), "");
+      assert.equal(await keyboardInBox(), true);
+      // Without a new message, a message of the agent is not a reply.
+      await pair(["say"], "I like a.");
+      await sleep(300);
+      assert.equal(await ghost(), "");
+      app.panel.onMessage({ type: "say", text: "Then b." });
+      const again = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...before, ask: "Which code wins?" };
+      assert.match((await pair(["go"], { ...again, code: "a(1);" })).suggestion, /^waits/);
+      await read();
+      assert.match((await pair(["go"], { ...again, code: "a(1);" })).suggestion, /^waits/);
+      assert.equal((await pair(["go"], { ...again, code: "b();" })).suggestion, "shows");
+      await shows("\n  b();");
+      await until("the keyboard in the editor", keyboardInEditor);
+    },
+  ],
+  [
+    "a key decision: a reworded question, no question, and Next before the reply",
+    async () => {
+      const again = (change: object): object => ({ id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: `src/w${count}.mjs`, ...before, ask: "a or b?", code: "a();", ...change });
+      await go({ ...before, ask: "a or b?", code: "a();" }, { text: FILE });
+      app.panel.onMessage({ type: "say", text: "b" });
+      await read();
+      assert.match((await pair(["go"], again({ ask: "a or b? You said b.", code: "b();" }))).suggestion, /^waits/);
+      await pair(["say"], "Good.");
+      await shows("\n  b();");
+      await until("the keyboard in the editor", keyboardInEditor);
+      // Another question after that hides the code again.
+      assert.match((await pair(["go"], again({ ask: "And c?", code: "b();" }))).suggestion, /^waits/);
+
+      await go({ ...before, ask: "a or b?", code: "a();" }, { text: FILE });
+      app.panel.onMessage({ type: "say", text: "b" });
+      await read();
+      await pair(["go"], again({ ask: "", code: "b();" }));
+      await shows("\n  b();");
+      await until("the keyboard in the editor", keyboardInEditor);
+
+      await go({ ...before, ask: "a or b?", code: "a();" }, { text: FILE });
+      app.panel.onMessage({ type: "say", text: "b" });
+      await read();
+      assert.equal(app.panel.state.place!.isHidden, true);
+      app.panel.onMessage({ type: "next" });
+      await until("the code of the place that they left", () => !app.panel.state.place!.isHidden && app.panel.state.waits);
+      await pair(["say"], "Good.");
+      await sleep(400);
+      assert.equal(await keyboardInBox(), true);
+      assert.equal(app.panel.state.offered, false);
+
+      // They leave without an answer, and write after that.
+      await go({ ...before, ask: "a or b?", code: "a();" }, { text: FILE });
+      app.panel.onMessage({ type: "next" });
+      await until("the wait", () => app.panel.state.waits);
+      app.panel.onMessage({ type: "say", text: "Are you there?" });
+      await until("the code", () => !app.panel.state.place!.isHidden);
+    },
+  ],
+  [
+    "a key decision: the reply does not take the student away from another file, or from a message",
+    async () => {
+      await go({ ...before, ask: "Who wins now?", code: "a();" }, { text: FILE });
+      const place = editor().document.uri;
+      app.panel.onMessage({ type: "say", text: "I look at the config first." });
+      await read();
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "gateway/src/config.mjs")), { preview: false });
+      await pair(["say"], "Good.");
+      await until("the offer", () => app.panel.state.offered && !app.panel.state.place!.isHidden);
+      assert.match(editor().document.uri.fsPath, /config\.mjs$/);
+      await click("Go there");
+      await until("the place", () => editor().document.uri.fsPath === place.fsPath);
+      await shows("\n  a();");
+
+      await go({ ...before, ask: "Who wins then?", code: "a();" }, { text: FILE });
+      const page = await webview("textarea");
+      app.panel.onMessage({ type: "say", text: "The gateway." });
+      await read();
+      await page.send("Input.insertText", { text: "And" });
+      await sleep(200);
+      await pair(["say"], "Good.");
+      await shows("\n  a();");
+      assert.equal(await keyboardInBox(), true);
+      await page.evaluate("(() => { const box = doc.querySelector('textarea'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
+    },
+  ],
+  [
+    "a replacement that starts with the old text is complete, and the next block follows",
+    async () => {
+      const file = "function run(m) {\n  const a = load(m)\n  return a\n}\n";
+      await go({ at: { text: "const a = load(m)", line: 2 }, where: "replace", lines: 1, code: "const a = load(m) ?? none(m)\n\nlog(a)" }, { text: file });
+      await shows("\n  const a = load(m) ?? none(m)\n\n  ");
+      await key("Tab");
+      await shows("log(a)");
+      await undo();
+      await until("the old line", () => text() === file);
+      assert.deepEqual(app.session!.mark!.old, { from: 1, to: 1 });
+      await shows("\n  const a = load(m) ?? none(m)\n\n  ");
+      await drain();
+      await key("Tab");
+      await shows("log(a)");
+      await key("Tab");
+      await has("function run(m) {\n  const a = load(m) ?? none(m)\n\n  log(a)|\n  return a\n}\n");
+      const finished = (await drain()).filter((e) => e.type === "finished");
+      assert.deepEqual(finished.map((e) => [e.complete, "code" in e]), [[true, false]]);
+    },
+  ],
+  [
+    "a replacement never leaves the old line beside the new one",
+    async () => {
+      const place = { at: { text: "send(m);", line: 4 }, where: "replace", lines: 1, code: "check(m, 1);" };
+      await go(place, { text: FILE });
+      await shows("\n  check(m, 1);");
+      await keys("c");
+      // This changes the old line, so there is nothing to replace.
+      await shows("");
+      await key("Backspace");
+      await shows("\n  check(m, 1);");
+      await keys(" ");
+      await shows("\n  check(m, 1);");
+      await key("Tab");
+      await has("function run(m) {\n  open();\n\n  check(m, 1);|\n}\n");
+      await until("the end", () => app.panel.state.place!.isFinished);
+    },
+  ],
+  [
+    "similar code beside the place is not the code of the place",
+    async () => {
+      const file = "const [open, setOpen] = useState(false);\nconst [busy, setBusy] = useState(false);\nrun();\n";
+      await go({ at: { text: "const [open, setOpen] = useState(false);", line: 1 }, code: "const [error, setError] = useState(false);" }, { text: file });
+      await shows("\nconst [error, setError] = useState(false);");
+      assert.equal(app.panel.state.place!.isFinished, false);
+    },
+  ],
+  [
+    "a new file in a repository behind a link goes on after the save",
+    async () => {
+      const real = path.join(base, "elsewhere");
+      const link = path.join(folder, "gateway");
+      fs.renameSync(link, real);
+      fs.symlinkSync(real, link);
+      try {
+        await go({ code: "export const a = 1;\n\nexport const b = 2;\n" }, { file: "src/linked.mjs" });
+        await shows("export const a = 1;\n\n");
+        await key("Tab");
+        await shows("export const b = 2;");
+        await vscode.commands.executeCommand("workbench.action.files.save");
+        await until("the file", () => !editor().document.isUntitled);
+        await shows("export const b = 2;");
+        await key("Tab");
+        await until("the end", () => app.panel.state.place!.isFinished);
+        const { changes } = await pair(["look"]);
+        assert.equal(changes.match(/^\+\+\+ .*linked\.mjs$/gm).length, 1);
+      } finally {
+        fs.rmSync(link);
+        fs.renameSync(real, link);
+      }
     },
   ],
   [
@@ -908,13 +1099,16 @@ tests.push(
       assert.match(draft(), /\/\/ Agreed: The gateway decides/);
       assert.doesNotMatch(draft(), /answer\(/);
       app.panel.onMessage({ type: "say", text: "The gateway." });
+      await read();
+      assert.doesNotMatch(draft(), /answer\(/);
+      await pair(["say"], "Good.");
       await until("the draft with code", () => draft().endsWith("\n\nanswer();\n"));
       const isDraft = (uri: vscode.Uri): boolean => uri.fsPath.includes("/drafts/");
       // The text is on the disk a moment before the editor knows it.
       await until("the end of the save", () => vscode.workspace.textDocuments.every((d) => !isDraft(d.uri) || !d.isDirty));
       assert.deepEqual(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputText && isDraft(t.input.uri)), []);
       assert.deepEqual(vscode.workspace.textDocuments.filter((d) => isDraft(d.uri)).map((d) => [d.uri.fsPath, d.isDirty, d.getText()]), [[DRAFT, false, draft()]]);
-      assert.equal(await keyboardInEditor(), true);
+      await until("the keyboard in the editor", keyboardInEditor);
       // VS Code can open a tab for a file that is not saved yet.
       await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(DRAFT), { background: true });
       await until("no tab", () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).every((t) => !(t.input instanceof vscode.TabInputText && isDraft(t.input.uri))));
@@ -1186,6 +1380,37 @@ tests.push(
       await key("\\", { alt: true });
       await shows("OTHER();");
       assert.equal(text(), FILE);
+    },
+  ],
+);
+
+// Its draft has no extension, so it comes after the tests of the drafts.
+tests.push(
+  [
+    "the agent does not get what the student writes in a file with secrets",
+    async () => {
+      await go({ at: { text: "PORT=1", line: 1 }, code: "API_KEY=your-key" }, { file: ".env", text: "PORT=1\n" });
+      await drain();
+      await key("Enter");
+      await keys("API_KEY=my-real-secret");
+      await until("the text", () => text().includes("my-real-secret"));
+      const look = await pair(["look"]);
+      assert.equal(look.written, "other");
+      const more = { id: `w${count}`, title: "A place", why: "A reason.", repo: "gateway", file: ".env", at: { text: "PORT=1", line: 1 }, code: "OTHER=1" };
+      const refused = await pair(["go"], more);
+      assert.match(refused.suggestion, /^refused/);
+      assert.deepEqual(refused.theirs, { line: 2, lines: 1 });
+      app.panel.onMessage({ type: "suggest" });
+      app.panel.onMessage({ type: "next" });
+      const events = await drain();
+      assert.deepEqual(events.filter((e) => e.written).map((e) => [e.type, e.written]), [["suggest", "other"], ["finished", "other"]]);
+      assert.doesNotMatch(JSON.stringify([look, refused, events]), /my-real/);
+      const onDisk = (): string => fs.readFileSync(path.join(folder, "state.json"), "utf8");
+      assert.doesNotMatch(onDisk(), /my-real/);
+      await go({ at: { text: "PORT=1", line: 1 }, where: "delete", lines: 2 }, { file: ".env" });
+      await until("the mark", () => app.session!.mark?.old?.to === 1);
+      await sleep(700);
+      assert.doesNotMatch(onDisk(), /my-real/);
     },
   ],
 );

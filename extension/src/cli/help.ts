@@ -69,7 +69,8 @@ A place with the id of the current place changes the current place. Send ${LIMIT
             where its brackets close. Write it as it must be in the file, with the empty lines at its start or end.
             Indentation is not necessary: the extension adds the one of the place.
   todo      optional: a TODO comment. It shows as grey text, before the code.
-  ask       optional: a question. The code shows after the user answers or clicks "Show me".
+  ask       optional: a question. The user answers in the panel. The code shows after your reply, or when the user clicks
+            "Show me". See "pair say --help".
 
 To give new code for the current place, send the same id again. What you send depends on what the user has there already:
   nothing yet               all code, with the same "at".
@@ -78,7 +79,8 @@ To give new code for the current place, send the same id again. What you send de
                             Or all code, with "where": "replace" and the lines of the user in "at" and "lines". That
                             changes their code.
 You do not always know what the user has. If the new code would come beside theirs, nothing changes: "suggestion" in the
-answer starts with "refused", "theirs" has their code with its lines, and "notes" says what you can send.
+answer starts with "refused", "theirs" has their code with its lines, and "notes" says what you can send. For a file that
+can hold secrets, "theirs" has only the lines.
 
 "suggestion" in the answer tells what the user sees at the current place. "adapted: Copilot starts from this code" means
 that the user wrote a place before it in another way. "adapted" is the list of the places that wait and have the same
@@ -87,15 +89,23 @@ do not have that event yet, the places stay adapted, and "notes" says so.
 
 The first place opens when the user clicks Start. After that, a new place opens when the user clicks Next, or at once
 when the user already waits for it. The view does not move while the user types.`,
-  say: `pair say < message.txt
+  say: `pair say [--keep-question] < message.txt
 
-Shows a message in the conversation in VS Code. It can have simple Markdown: code, lists, bold text and web links.`,
+Shows a message in the conversation in VS Code. It can have simple Markdown: code, lists, bold text and web links.
+
+When the user wrote something about the question of a place, the code there waits for your reply. This command is the
+reply: the code shows, and the keyboard goes to it. If the answer changes the code, send the place again with "pair go"
+first. New code with the same question, or without a question, is a reply too.
+
+  --keep-question   The talk about the question goes on, for example because the user asked something back. The code
+                    waits for your reply to their next message.`,
   look: `pair look
 
 Prints the file, the cursor, the selection, the visible lines, the problems from the language tools, and:
 
   suggestion, written       what the user sees of your code, and what they did with it: "nothing", "part", "all" or
-                            "other". "code" is their code, "expected" is what is not there or did not fit.
+                            "other". "code" is their code, "expected" is what is not there or did not fit. For a file
+                            that can hold secrets, such as .env, no command or event has the code.
   adapted                   the places that wait and do not fit the code of the user. See "pair go --help".
   changes                   what the user changed since the last look
   notSaved                  files with newer text in the editor than on the disk
@@ -111,7 +121,8 @@ It also ends when "pair go" says that your code can be wrong because of an event
   { "events": [{ "number": 7, "time": "...", "type": "message", "text": "Why there?", "at": "gateway/src/gateway.mjs:25" }] }
 
   started    the user clicked Start
-  message    the user wrote something. "at" is the file and the line in front. "answers" is the place with the question.
+  message    the user wrote something. "at" is the file and the line in front. "answers" is the place whose question it is
+             about. The code there waits for your reply, see "pair say --help".
   suggest    the user asks for code or a hint at the current place
   finished   the code of the place is there ("complete": true), or the user goes on with other code (false).
              "code" is their code of the place, when it is not your code, and "expected" is your code that is not there.
